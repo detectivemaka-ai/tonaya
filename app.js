@@ -74,9 +74,62 @@ function macrosOn(k) {
   return m;
 }
 // Targets from the calorie goal: 30% protein, 50% carbs, 20% fat.
+// With a body weight: protein 1.6 g/kg (2 g/kg when building muscle), fat 25% of calories, carbs the rest.
+// Without one: 30% protein, 50% carbs, 20% fat.
 function macroTargets() {
   const g = num(db.settings.goal) || 2000;
-  return { p: g * 0.3 / 4, c: g * 0.5 / 4, f: g * 0.2 / 9 };
+  const kg = latestWeight();
+  if (!kg) return { p: g * 0.3 / 4, c: g * 0.5 / 4, f: g * 0.2 / 9 };
+  const p = kg * (db.settings.aim === 'gain' ? 2 : 1.6);
+  const f = g * 0.25 / 9;
+  return { p, f, c: Math.max(0, (g - p * 4 - f * 9) / 4) };
+}
+
+/* ---------- Body profile: BMI, BMR, TDEE ---------- */
+
+const ACTIVITY = [
+  [1.2, 'นั่งทำงาน แทบไม่ได้ออกกำลังกาย'],
+  [1.375, 'ออกกำลังกายเบา ๆ 1-3 วัน/สัปดาห์'],
+  [1.55, 'ออกกำลังกายปานกลาง 3-5 วัน/สัปดาห์'],
+  [1.725, 'ออกกำลังกายหนัก 6-7 วัน/สัปดาห์'],
+  [1.9, 'หนักมาก หรืองานใช้แรง'],
+];
+const AIMS = { lose: ['ลดน้ำหนัก', -500], keep: ['คงน้ำหนัก', 0], gain: ['เพิ่มกล้าม', 300] };
+
+function bodyCalc(p) {
+  const kg = num(p.weight), cm = num(p.height), age = num(p.age);
+  if (!kg || !cm || !age || !p.sex) return null;
+  const m = cm / 100;
+  const bmi = kg / (m * m);
+  // Mifflin-St Jeor equation.
+  const bmr = 10 * kg + 6.25 * cm - 5 * age + (p.sex === 'm' ? 5 : -161);
+  const tdee = bmr * (num(p.activity) || 1.2);
+  const floor = p.sex === 'm' ? 1500 : 1200; // don't recommend going below this
+  const target = Math.max(floor, Math.round((tdee + AIMS[p.aim || 'keep'][1]) / 10) * 10);
+  // BMI bands for Asian adults (used in Thailand).
+  const band = bmi < 18.5 ? ['น้ำหนักน้อย', 'warn'] : bmi < 23 ? ['ปกติ', 'good'] : bmi < 25 ? ['น้ำหนักเกิน', 'warn']
+    : bmi < 30 ? ['อ้วนระดับ 1', 'warn'] : ['อ้วนระดับ 2', 'warn'];
+  const healthy = [18.5 * m * m, 22.9 * m * m];
+  return { bmi, band, bmr, tdee, target, floor, healthy };
+}
+
+function bodyResultHtml(r, p) {
+  if (!r) return '<p class="muted" style="margin:10px 0 0">กรอกเพศ อายุ ส่วนสูง และน้ำหนักให้ครบ แอพจะคำนวณให้</p>';
+  const capped = r.target === r.floor && r.tdee + AIMS[p.aim || 'keep'][1] < r.floor;
+  return `<div class="bodyres">
+    <div><span class="muted">BMI</span><b>${r.bmi.toFixed(1)}</b><span class="${r.band[1]}">${r.band[0]}</span></div>
+    <div><span class="muted">เผาผลาญขณะพัก (BMR)</span><b>${fmt(r.bmr)}</b><span class="muted">แคล/วัน</span></div>
+    <div><span class="muted">ใช้พลังงานต่อวัน (TDEE)</span><b>${fmt(r.tdee)}</b><span class="muted">แคล/วัน</span></div>
+  </div>
+  <div class="tip" style="margin-top:12px"><span>🎯</span><span>เป้าที่แนะนำสำหรับ<b>${AIMS[p.aim || 'keep'][0]}</b>: <b>${fmt(r.target)} แคล/วัน</b>
+    ${capped ? `<br><span class="muted">ไม่ควรต่ำกว่า ${fmt(r.floor)} แคล จึงปัดขึ้นให้</span>` : ''}</span></div>
+  <p class="muted" style="margin:8px 0 0">น้ำหนักที่เหมาะกับส่วนสูงนี้ (BMI 18.5-22.9): ${r.healthy[0].toFixed(0)}-${r.healthy[1].toFixed(0)} กก.</p>
+  <button type="button" class="btn" data-act="use-target">ใช้ ${fmt(r.target)} แคล เป็นเป้าต่อวัน</button>`;
+}
+function profileFromForm(form) {
+  const f = new FormData(form);
+  return { sex: f.get('sex') || '', age: num(f.get('age')), height: num(f.get('height')), weight: num(f.get('weight')),
+    activity: num(f.get('activity')) || 1.2, aim: f.get('aim') || 'keep' };
 }
 // Consecutive days with any log, counting back from today (or yesterday if today is still empty).
 function streak() {
@@ -221,7 +274,11 @@ function viewToday() {
     ? `<div class="card install">📲 ติดตั้งเป็นแอพ: กดปุ่ม <b>แชร์</b> ใน Safari แล้วเลือก <b>เพิ่มไปยังหน้าจอโฮม</b></div>` : '';
   const mealIcons = { 'เช้า': '🍳', 'กลางวัน': '🍛', 'เย็น': '🍲', 'ว่าง': '🍌' };
 
+  const st = db.settings;
+  const profileHint = !(st.sex && st.age && st.height)
+    ? `<div class="card install">🧮 กรอกเพศ อายุ ส่วนสูง น้ำหนัก เพื่อให้แอพคำนวณเป้าแคลที่เหมาะกับคุณ <button class="pill" data-go="summary">กรอกข้อมูล</button></div>` : '';
   return `${installHint}
+  ${profileHint}
   ${weekStrip()}
   <div class="card hero">
     ${ring(eaten, goal + burned, left)}
@@ -393,7 +450,24 @@ function viewSummary() {
   const daysTrained = sessions.filter(s => s > 0).length;
   const order = [1, 2, 3, 4, 5, 6, 0];
 
+  const st = db.settings;
+  const prof = { sex: st.sex, age: st.age, height: st.height, weight: latestWeight(), activity: st.activity, aim: st.aim };
   return `
+  <form class="card" id="pForm">
+    <h2>ข้อมูลร่างกาย</h2>
+    <label>เพศ</label>
+    <div class="chips">${[['m', 'ชาย'], ['f', 'หญิง']].map(([v, l]) => `<label class="chip radio${st.sex === v ? ' on' : ''}"><input type="radio" name="sex" value="${v}" ${st.sex === v ? 'checked' : ''}>${l}</label>`).join('')}</div>
+    <div class="row">
+      <div><label for="pAge">อายุ (ปี)</label><input id="pAge" name="age" inputmode="numeric" value="${esc(st.age || '')}" placeholder="30"></div>
+      <div><label for="pH">ส่วนสูง (ซม.)</label><input id="pH" name="height" inputmode="numeric" value="${esc(st.height || '')}" placeholder="170"></div>
+      <div><label for="pW">น้ำหนัก (กก.)</label><input id="pW" name="weight" inputmode="decimal" value="${esc(latestWeight() || '')}" placeholder="70"></div>
+    </div>
+    <label for="pAct">กิจกรรมต่อสัปดาห์</label>
+    <select id="pAct" name="activity">${ACTIVITY.map(([v, l]) => `<option value="${v}" ${num(st.activity || 1.2) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label>เป้าหมาย</label>
+    <div class="chips">${Object.entries(AIMS).map(([v, [l]]) => `<label class="chip radio${(st.aim || 'keep') === v ? ' on' : ''}"><input type="radio" name="aim" value="${v}" ${(st.aim || 'keep') === v ? 'checked' : ''}>${l}</label>`).join('')}</div>
+    <div id="pResult">${bodyResultHtml(bodyCalc(prof), prof)}</div>
+  </form>
   <div class="card">
     <h2>7 วันล่าสุด</h2>
     <div class="stats">
@@ -428,13 +502,24 @@ function viewSummary() {
     <h2>ตั้งค่า</h2>
     <div class="row">
       <div><label for="sGoal">เป้าแคลอรี่ต่อวัน</label><input id="sGoal" name="goal" inputmode="numeric" value="${esc(db.settings.goal)}"></div>
-      <div><label for="sW">น้ำหนักตัว (กก.)</label><input id="sW" name="weight" inputmode="decimal" value="${esc(latestWeight())}"></div>
     </div>
     <button class="btn" type="submit">บันทึกการตั้งค่า</button>
     <div class="row"><button type="button" class="btn ghost" data-act="export">สำรองข้อมูล</button><button type="button" class="btn ghost" data-act="import">นำเข้าข้อมูล</button></div>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
     <p class="muted" style="margin:10px 0 0">ข้อมูลทั้งหมดอยู่ในเครื่องนี้เท่านั้น ควรกด "สำรองข้อมูล" เก็บไว้เป็นระยะ</p>
   </form>`;
+}
+
+function bindUseTarget() {
+  const b = $('[data-act=use-target]');
+  if (!b) return;
+  b.onclick = () => {
+    const p = profileFromForm($('#pForm'));
+    const r = bodyCalc(p);
+    if (!r) return;
+    db.settings.goal = r.target; save();
+    toast(`ตั้งเป้า ${fmt(r.target)} แคล/วันแล้ว`); render();
+  };
 }
 
 /* ---------- Food search ---------- */
@@ -651,13 +736,26 @@ function bind() {
     db.schedule[d] = GROUPS.filter(x => cur.has(x));
     save(); b.classList.toggle('on', cur.has(g));
   });
+  const pf = $('#pForm');
+  if (pf) {
+    const update = () => {
+      const p = profileFromForm(pf);
+      pf.querySelectorAll('label.radio').forEach(l => l.classList.toggle('on', l.querySelector('input').checked));
+      Object.assign(db.settings, { sex: p.sex, age: p.age, height: p.height, activity: p.activity, aim: p.aim });
+      if (p.weight >= 20 && p.weight <= 400 && p.weight !== latestWeight()) logWeight(p.weight);
+      save();
+      $('#pResult').innerHTML = bodyResultHtml(bodyCalc(p), p);
+      bindUseTarget();
+    };
+    pf.oninput = update; pf.onchange = update;
+    pf.onsubmit = e => e.preventDefault();
+    bindUseTarget();
+  }
   const sf = $('#sForm');
   if (sf) sf.onsubmit = e => {
     e.preventDefault();
     const f = new FormData(sf);
     db.settings.goal = num(f.get('goal')) || 2000;
-    const kg = num(f.get('weight'));
-    if (kg && kg !== latestWeight()) logWeight(kg);
     save(); toast('บันทึกการตั้งค่าแล้ว'); render();
   };
   const ex = $('[data-act=export]');
