@@ -1,5 +1,7 @@
 'use strict';
 
+const APP_VERSION = '7 (28 พ.ย. 2569)';
+
 /* ---------- Data ---------- */
 
 const KEY = 'tonaya-data-v1';
@@ -532,6 +534,7 @@ function viewSummary() {
     <div class="row"><button type="button" class="btn ghost" data-act="export">สำรองข้อมูล</button><button type="button" class="btn ghost" data-act="import">นำเข้าข้อมูล</button></div>
     <input type="file" id="importFile" accept="application/json,.json" hidden>
     <p class="muted" style="margin:10px 0 0">ข้อมูลทั้งหมดอยู่ในเครื่องนี้เท่านั้น ควรกด "สำรองข้อมูล" เก็บไว้เป็นระยะ</p>
+    <div class="spread version"><span class="muted">TONAYA เวอร์ชัน ${APP_VERSION}</span><button type="button" class="pill" data-act="force-update">เช็กอัปเดต</button></div>
   </form>`;
 }
 
@@ -829,6 +832,8 @@ function bind() {
     db.settings.goal = num(f.get('goal')) || 2000;
     save(); toast('บันทึกการตั้งค่าแล้ว'); render();
   };
+  const fu = $('[data-act=force-update]');
+  if (fu) fu.onclick = forceUpdate;
   const ex = $('[data-act=export]');
   if (ex) ex.onclick = async () => {
     const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
@@ -906,6 +911,26 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ta
 
 render();
 
+// Keep the installed app current: check for a new version on every open, and reload
+// once when a new service worker takes over (not on the very first install).
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (hadController && !reloaded) { reloaded = true; location.reload(); }
+  });
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+
+// Manual fallback: drop the offline copy and load the newest version from the server.
+async function forceUpdate() {
+  toast('กำลังอัปเดต...');
+  try {
+    if ('serviceWorker' in navigator) for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+    if ('caches' in window) for (const k of await caches.keys()) await caches.delete(k);
+  } catch (e) { /* reload anyway */ }
+  location.replace(location.pathname + '?v=' + Date.now());
 }
