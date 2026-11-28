@@ -141,8 +141,27 @@ function streak() {
 const latestWeight = () => db.weights.length ? db.weights[db.weights.length - 1].kg : num(db.settings.weight);
 
 // Simple estimate: cardio ~8 kcal/min, strength ~5 kcal/min, or ~7 kcal per set when no time given.
+// Activities with MET values from the Compendium of Physical Activities (approximate).
+// Calories = MET × body weight (kg) × hours.
+const ACTIVITIES = [
+  { id: 'football', icon: '⚽', name: 'ฟุตบอลกลางแจ้ง', group: 'คาร์ดิโอ', vars: [['เล่นทั่วไป', 7.0], ['แข่งขัน', 10.0]] },
+  { id: 'walk', icon: '🚶', name: 'เดินกลางแจ้ง', group: 'คาร์ดิโอ', vars: [['ช้า ~3 กม./ชม.', 2.8], ['ปกติ ~5 กม./ชม.', 3.5], ['เร็ว ~6 กม./ชม.', 4.3]] },
+  { id: 'incline', icon: '⛰️', name: 'เดินชัน', group: 'คาร์ดิโอ', vars: [['ชันน้อย 1-5%', 5.3], ['ชันมาก 6-15%', 8.0]] },
+  { id: 'run', icon: '🏃', name: 'วิ่งกลางแจ้ง', group: 'คาร์ดิโอ', vars: [['8 กม./ชม.', 8.3], ['10 กม./ชม.', 9.8], ['12 กม./ชม.', 11.0]] },
+  { id: 'treadmill', icon: '🏃‍♂️', name: 'วิ่งลู่วิ่ง', group: 'คาร์ดิโอ', vars: [['เดินเร็ว 6 กม./ชม.', 4.3], ['8 กม./ชม.', 8.3], ['10 กม./ชม.', 9.8], ['12 กม./ชม.', 11.0]] },
+  { id: 'elliptical', icon: '🦵', name: 'เครื่องเดินอากาศ', group: 'คาร์ดิโอ', vars: [['เบา', 4.0], ['ปานกลาง', 5.0], ['หนัก', 7.0]] },
+  { id: 'bike-in', icon: '🚲', name: 'ปั่นจักรยานในร่ม', group: 'คาร์ดิโอ', vars: [['เบา', 3.5], ['ปานกลาง', 6.8], ['หนัก', 8.8]] },
+  { id: 'bike-out', icon: '🚴', name: 'ปั่นจักรยานกลางแจ้ง', group: 'คาร์ดิโอ', vars: [['สบาย ๆ <16 กม./ชม.', 4.0], ['16-19 กม./ชม.', 6.8], ['19-22 กม./ชม.', 8.0], ['22-25 กม./ชม.', 10.0]] },
+  { id: 'swim', icon: '🏊', name: 'ว่ายน้ำ', group: 'คาร์ดิโอ', vars: [['สบาย ๆ', 5.8], ['เร็ว', 9.8]] },
+  { id: 'hike', icon: '🥾', name: 'เดินเขา', group: 'คาร์ดิโอ', vars: [['ทั่วไป', 6.0], ['แบกเป้', 7.8]] },
+  { id: 'weights', icon: '🏋️', name: 'เวทเทรนนิ่ง', group: null, vars: [['ทั่วไป', 3.5], ['หนัก', 6.0]] },
+];
+const bodyKg = () => latestWeight() || 70;
+const metBurn = (met, minutes) => met * bodyKg() * minutes / 60;
+
+// Without a chosen activity: cardio ~MET 7, strength ~MET 5, or ~7 kcal per set when no time given.
 function estimateBurn(group, minutes, sets) {
-  if (minutes > 0) return minutes * (group === 'คาร์ดิโอ' ? 8 : 5);
+  if (minutes > 0) return metBurn(group === 'คาร์ดิโอ' ? 7 : 5, minutes);
   return sets * 7;
 }
 
@@ -314,12 +333,16 @@ function viewToday() {
 }
 
 let wGroup = 'อก';
+let wAct = null, wVar = 0;
 function viewWorkout() {
   const items = workoutsOn(viewDate);
   const recent = [...new Map(db.workouts.slice().reverse().map(w => [w.name, w])).values()].slice(0, 8);
   return `${dayNav()}
   <form class="card" id="wForm">
     <h2>เพิ่มการออกกำลังกาย</h2>
+    <label>เลือกกิจกรรม</label>
+    <div class="actgrid">${ACTIVITIES.map(a => `<button type="button" class="act${wAct === a.id ? ' on' : ''}" data-activity="${a.id}"><span>${a.icon}</span>${a.name}</button>`).join('')}</div>
+    <div id="wVars"></div>
     ${recent.length ? `<label>ท่าที่เคยทำ</label><div class="chips">${recent.map(w => `<button type="button" class="chip" data-recent-w="${esc(w.id)}">${esc(w.name)}</button>`).join('')}</div>` : ''}
     <label for="wName">ชื่อท่า</label>
     <input id="wName" name="name" required placeholder="เช่น สควอท, วิ่ง, เบนช์เพรส" autocomplete="off">
@@ -334,12 +357,14 @@ function viewWorkout() {
       <div><label for="wMin">นาที</label><input id="wMin" name="minutes" inputmode="numeric" placeholder="30"></div>
       <div><label for="wKcal">แคลที่เผา (เว้นว่าง = ประมาณให้)</label><input id="wKcal" name="kcal" inputmode="numeric" placeholder="อัตโนมัติ"></div>
     </div>
+    <p id="wPreview" class="muted preview"></p>
     <button class="btn" type="submit">บันทึก</button>
+    <p class="muted credit">แคลคำนวณจากค่า MET (Compendium of Physical Activities) × น้ำหนักตัว ${fmt(bodyKg())} กก. × เวลา เป็นค่าประมาณ</p>
   </form>
   <div class="card">
     <div class="spread"><h2>${niceDate(viewDate)}</h2><span class="muted kcal">${fmt(burnedOn(viewDate))} แคล · ${fmt(minutesOn(viewDate))} นาที</span></div>
     ${items.length ? `<ul class="list">${items.map(w => `<li>
-      <div class="grow"><b>${esc(w.name)}</b><div class="muted">${esc(w.group)}${w.sets ? ` · ${w.sets}×${w.reps || '-'}` : ''}${w.kg ? ` · ${w.kg} กก.` : ''}${w.minutes ? ` · ${w.minutes} นาที` : ''}</div></div>
+      <div class="grow"><b>${esc(w.name)}</b><div class="muted">${esc(w.group)}${w.sets ? ` · ${w.sets}×${w.reps || '-'}` : ''}${w.kg ? ` · ${w.kg} กก.` : ''}${w.minutes ? ` · ${w.minutes} นาที` : ''}${w.level ? ` · ${esc(w.level)}` : ''}</div></div>
       <span class="kcal">${fmt(w.kcal)} แคล</span>
       <button class="x" data-del-w="${esc(w.id)}" aria-label="ลบ">✕</button></li>`).join('')}</ul>`
       : '<p class="muted" style="margin:0">ยังไม่มีรายการ</p>'}
@@ -522,6 +547,28 @@ function bindUseTarget() {
   };
 }
 
+function setGroup(g) {
+  wGroup = g;
+  document.querySelectorAll('[data-group]').forEach(x => x.classList.toggle('on', x.dataset.group === g));
+}
+function renderVars() {
+  const box = $('#wVars');
+  if (!box) return;
+  const a = ACTIVITIES.find(x => x.id === wAct);
+  box.innerHTML = a ? `<label>ความหนัก</label><div class="chips">${a.vars.map(([l, m], i) =>
+    `<button type="button" class="chip${i === wVar ? ' on' : ''}" data-var="${i}">${l} <span class="muted">MET ${m}</span></button>`).join('')}</div>` : '';
+  box.querySelectorAll('[data-var]').forEach(b => b.onclick = () => { wVar = +b.dataset.var; renderVars(); updatePreview(); });
+}
+function updatePreview() {
+  const el = $('#wPreview');
+  if (!el) return;
+  const a = ACTIVITIES.find(x => x.id === wAct);
+  const minutes = num($('#wMin').value), sets = num($('#wSets').value);
+  if ($('#wKcal').value) { el.textContent = ''; return; }
+  const kcal = a && minutes ? metBurn(a.vars[wVar][1], minutes) : (minutes || sets) ? estimateBurn(wGroup, minutes, sets) : 0;
+  el.innerHTML = kcal ? `🔥 ประมาณ <b>${fmt(kcal)} แคล</b>${a && minutes ? ` (${a.name} ${a.vars[wVar][0]} ${fmt(minutes)} นาที)` : ''}` : '';
+}
+
 /* ---------- Food search ---------- */
 
 const SRC_LABEL = {
@@ -665,9 +712,29 @@ function bind() {
     wGroup = b.dataset.group;
     document.querySelectorAll('[data-group]').forEach(x => x.classList.toggle('on', x === b));
   });
+  document.querySelectorAll('[data-activity]').forEach(b => b.onclick = () => {
+    const a = ACTIVITIES.find(x => x.id === b.dataset.activity);
+    if (wAct === a.id) { wAct = null; } else { wAct = a.id; wVar = a.vars.length > 2 ? 1 : 0; }
+    document.querySelectorAll('[data-activity]').forEach(x => x.classList.toggle('on', x.dataset.activity === wAct));
+    if (wAct) {
+      $('#wName').value = a.name;
+      if (a.group) setGroup(a.group);
+      if (!$('#wMin').value && a.group) $('#wMin').value = 30;
+    }
+    renderVars(); updatePreview();
+  });
+  if ($('#wForm')) {
+    renderVars(); updatePreview();
+    ['#wMin', '#wSets', '#wKcal'].forEach(id => $(id).addEventListener('input', updatePreview));
+  }
   document.querySelectorAll('[data-recent-w]').forEach(b => b.onclick = () => {
     const w = db.workouts.find(x => x.id === b.dataset.recentW);
     if (!w) return;
+    wAct = w.activity || null;
+    const a = ACTIVITIES.find(x => x.id === wAct);
+    wVar = a ? Math.max(0, a.vars.findIndex(v => v[0] === w.level)) : 0;
+    document.querySelectorAll('[data-activity]').forEach(x => x.classList.toggle('on', x.dataset.activity === wAct));
+    setTimeout(() => { renderVars(); updatePreview(); });
     $('#wName').value = w.name; $('#wSets').value = w.sets || ''; $('#wReps').value = w.reps || '';
     $('#wKg').value = w.kg || ''; $('#wMin').value = w.minutes || '';
     wGroup = w.group;
@@ -678,9 +745,13 @@ function bind() {
     e.preventDefault();
     const f = new FormData(wf);
     const sets = num(f.get('sets')), minutes = num(f.get('minutes'));
-    const kcal = f.get('kcal') ? num(f.get('kcal')) : estimateBurn(wGroup, minutes, sets);
+    const act = ACTIVITIES.find(x => x.id === wAct);
+    const v = act && act.vars[wVar];
+    const kcal = f.get('kcal') ? num(f.get('kcal')) : v && minutes ? metBurn(v[1], minutes) : estimateBurn(wGroup, minutes, sets);
     db.workouts.push({ id: uid(), date: viewDate, name: f.get('name').trim(), group: wGroup,
-      sets, reps: num(f.get('reps')), kg: num(f.get('kg')), minutes, kcal: Math.round(kcal) });
+      sets, reps: num(f.get('reps')), kg: num(f.get('kg')), minutes, kcal: Math.round(kcal),
+      ...(v ? { activity: act.id, level: v[0], met: v[1] } : {}) });
+    wAct = null;
     save(); toast('บันทึกแล้ว 💪'); render();
   };
   document.querySelectorAll('[data-del-w]').forEach(b => b.onclick = () => {
