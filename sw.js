@@ -1,6 +1,8 @@
-const CACHE = 'tonaya-v1';
+const CACHE = 'tonaya-v2';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
-  'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+  'icons/icon.svg', 'fonts/fonts.css',
+  'fonts/sarabun-400-thai.woff2', 'fonts/sarabun-400-latin.woff2', 'fonts/sarabun-600-thai.woff2',
+  'fonts/sarabun-600-latin.woff2', 'fonts/sarabun-700-thai.woff2', 'fonts/sarabun-700-latin.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));

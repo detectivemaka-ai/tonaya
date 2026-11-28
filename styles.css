@@ -34,13 +34,13 @@ html, body { margin: 0; }
 body {
   background: var(--bg);
   color: var(--text);
-  font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Sukhumvit Set", "Noto Sans Thai", system-ui, sans-serif;
+  font: 16px/1.5 "Sarabun", -apple-system, system-ui, sans-serif;
   -webkit-tap-highlight-color: transparent;
   padding-bottom: calc(76px + env(safe-area-inset-bottom));
 }
 .top {
   position: sticky; top: 0; z-index: 5;
-  background: var(--bg);
+  background: linear-gradient(180deg, var(--accent-soft), var(--bg));
   padding: calc(env(safe-area-inset-top) + 12px) 16px 8px;
 }
 .top h1 { margin: 0; font-size: 28px; }
@@ -117,7 +117,7 @@ svg.chart text { fill: var(--muted); font-size: 11px; }
 
 .tabs {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
-  display: grid; grid-template-columns: repeat(4, 1fr);
+  display: grid; grid-template-columns: 1fr 1fr 72px 1fr 1fr; align-items: end;
   background: var(--card); border-top: 1px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -139,3 +139,84 @@ svg.chart text { fill: var(--muted); font-size: 11px; }
 }
 #toast.show { opacity: 1; transform: translateX(-50%); }
 .install { font-size: 14px; }
+
+/* ---------- Today: week strip, ring, macros, meals ---------- */
+.weekstrip { display: grid; grid-template-columns: repeat(7, 1fr) auto; gap: 4px; align-items: center; margin: 4px 0 0; }
+.wd { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+.wd i {
+  width: 30px; height: 30px; border-radius: 50%;
+  border: 2px solid var(--line); display: grid; place-items: center;
+  font-style: normal; font-size: 14px; color: #fff;
+}
+.wd.done i { background: var(--accent); border-color: var(--accent); }
+.wd.today span { color: var(--text); font-weight: 700; }
+.wd.today i { border-style: dashed; border-color: var(--accent); }
+.wd.today.done i { border-style: solid; }
+.wd.future i { opacity: .5; }
+.streak { display: flex; flex-direction: column; align-items: center; padding-left: 8px; border-left: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.streak b { font-size: 16px; color: var(--text); }
+
+.hero { display: flex; align-items: center; gap: 12px; }
+.ring { width: 58%; max-width: 220px; flex: none; }
+.ring-num { font-size: 36px; font-weight: 700; font-family: "Sarabun", sans-serif; }
+.ring-sub { font-size: 12px; fill: var(--muted); font-family: "Sarabun", sans-serif; }
+.hero-side { flex: 1; display: grid; gap: 10px; }
+.hero-side > div { display: flex; flex-direction: column; }
+.hero-side b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.good { color: var(--good); }
+
+.macros { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.macro { font-size: 14px; }
+.macro .spread { flex-direction: column; align-items: flex-start; gap: 0; }
+.macro .meter { margin-top: 6px; height: 8px; }
+
+.meals .meal-ic { font-size: 26px; width: 40px; height: 40px; display: grid; place-items: center; background: var(--bg); border-radius: 12px; }
+.pill {
+  border: 0; border-radius: 999px; padding: 6px 14px;
+  background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 14px;
+}
+
+/* ---------- Food quick cards (horizontal scroll) ---------- */
+.qcards { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 8px; margin: 0 -16px; padding-left: 16px; scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+.qcards::after { content: ""; flex: 0 0 6px; }
+.qcard {
+  flex: 0 0 120px; scroll-snap-align: start;
+  display: flex; flex-direction: column; justify-content: space-between;
+  border: 1px solid var(--line); border-radius: 14px; overflow: hidden;
+  background: var(--card); color: var(--text); padding: 0; text-align: center; min-height: 104px;
+}
+.qname { padding: 10px 8px; font-size: 14px; line-height: 1.3; }
+.qk { color: #fff; font-weight: 700; font-size: 18px; padding: 6px 0; }
+.qk small { font-weight: 400; font-size: 12px; }
+
+/* ---------- Floating add button + sheet ---------- */
+.tabs .fab {
+  justify-self: center; margin-bottom: 14px;
+  width: 60px; height: 60px; border-radius: 50%; border: 0;
+  background: var(--accent); color: #fff; font-size: 34px; line-height: 1; padding: 0;
+  display: grid; place-items: center;
+  box-shadow: 0 6px 18px rgb(15 118 110 / .35); transform: translateY(-14px);
+}
+@media (prefers-color-scheme: dark) { .tabs .fab { color: #042f2a; } }
+.sheet {
+  position: fixed; inset: 0; z-index: 20;
+  background: rgb(0 0 0 / .35);
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+.sheet.open { opacity: 1; pointer-events: auto; }
+.sheet-body {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  background: var(--card); border-radius: 24px 24px 0 0;
+  padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+  transform: translateY(100%); transition: transform .25s;
+  max-width: 640px; margin: 0 auto;
+}
+.sheet.open .sheet-body { transform: none; }
+.sheet-body h2 { margin: 0 0 12px; font-size: 18px; }
+.sheet-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sheet-grid button {
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  border-radius: 16px; padding: 14px 8px; font-size: 16px; font-weight: 600;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+}
+.sheet-grid button span { font-size: 28px; }

@@ -8,14 +8,16 @@ const MEALS = ['เช้า', 'กลางวัน', 'เย็น', 'ว่�
 const DAYS = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const DAYS_FULL = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 
-// Rough calories for common Thai dishes (one plate/serving).
+// Rough values for common Thai dishes (one plate/serving): [name, kcal, protein g, carbs g, fat g].
 const THAI_FOODS = [
-  ['ข้าวผัดกะเพราไก่ไข่ดาว', 630, 30], ['ข้าวมันไก่', 600, 25], ['ผัดไทยกุ้ง', 550, 22],
-  ['ข้าวขาหมู', 690, 28], ['ส้มตำไทย', 120, 3], ['ไก่ย่าง (1 ไม้)', 180, 20],
-  ['ข้าวเหนียว (1 ห่อ)', 300, 6], ['ก๋วยเตี๋ยวน้ำใส', 350, 18], ['ต้มยำกุ้ง (1 ถ้วย)', 150, 15],
-  ['ข้าวสวย (1 ทัพพี)', 80, 2], ['ไข่ต้ม (1 ฟอง)', 75, 6], ['อกไก่ต้ม (100 ก.)', 165, 31],
-  ['นมจืด (1 กล่อง)', 130, 7], ['กาแฟเย็น', 250, 4], ['ชาไทยเย็น', 300, 3], ['กล้วยหอม (1 ลูก)', 105, 1],
+  ['ข้าวผัดกะเพราไก่ไข่ดาว', 630, 30, 70, 25], ['ข้าวมันไก่', 600, 25, 75, 22], ['ผัดไทยกุ้ง', 550, 22, 70, 20],
+  ['ข้าวขาหมู', 690, 28, 75, 30], ['ส้มตำไทย', 120, 3, 20, 3], ['ไก่ย่าง (1 ไม้)', 180, 20, 3, 10],
+  ['ข้าวเหนียว (1 ห่อ)', 300, 6, 66, 1], ['ก๋วยเตี๋ยวน้ำใส', 350, 18, 50, 8], ['ต้มยำกุ้ง (1 ถ้วย)', 150, 15, 8, 6],
+  ['ข้าวสวย (1 ทัพพี)', 80, 2, 18, 0], ['ไข่ต้ม (1 ฟอง)', 75, 6, 1, 5], ['อกไก่ต้ม (100 ก.)', 165, 31, 0, 4],
+  ['นมจืด (1 กล่อง)', 130, 7, 10, 7], ['กาแฟเย็น', 250, 4, 35, 10], ['ชาไทยเย็น', 300, 3, 50, 9], ['กล้วยหอม (1 ลูก)', 105, 1, 27, 0],
 ];
+// Accent colour per quick-food card, cycled.
+const CARD_COLORS = ['#f97316', '#16a34a', '#4f46e5', '#dc2626', '#0891b2', '#ca8a04'];
 
 const DEFAULT = {
   settings: { goal: 2000, weight: 70 },
@@ -23,6 +25,7 @@ const DEFAULT = {
   schedule: { 0: [], 1: ['อก', 'แขน'], 2: ['คาร์ดิโอ'], 3: ['ขา'], 4: ['คาร์ดิโอ'], 5: ['หลัง', 'ไหล่'], 6: [] },
   workouts: [],
   foods: [],
+  weights: [], // [{ date, kg }]
 };
 
 function load() {
@@ -67,6 +70,25 @@ const proteinOn = k => db.foods.filter(f => f.date === k).reduce((s, f) => s + n
 const burnedOn = k => db.workouts.filter(w => w.date === k).reduce((s, w) => s + num(w.kcal), 0);
 const minutesOn = k => db.workouts.filter(w => w.date === k).reduce((s, w) => s + num(w.minutes), 0);
 const workoutsOn = k => db.workouts.filter(w => w.date === k);
+const loggedOn = k => db.foods.some(f => f.date === k) || db.workouts.some(w => w.date === k);
+function macrosOn(k) {
+  const m = { p: 0, c: 0, f: 0 };
+  for (const x of db.foods) if (x.date === k) { m.p += num(x.protein); m.c += num(x.carbs); m.f += num(x.fat); }
+  return m;
+}
+// Targets from the calorie goal: 30% protein, 50% carbs, 20% fat.
+function macroTargets() {
+  const g = num(db.settings.goal) || 2000;
+  return { p: g * 0.3 / 4, c: g * 0.5 / 4, f: g * 0.2 / 9 };
+}
+// Consecutive days with any log, counting back from today (or yesterday if today is still empty).
+function streak() {
+  let k = dateKey(), n = 0;
+  if (!loggedOn(k)) k = addDays(k, -1);
+  while (loggedOn(k) && n < 3650) { n++; k = addDays(k, -1); }
+  return n;
+}
+const latestWeight = () => db.weights.length ? db.weights[db.weights.length - 1].kg : num(db.settings.weight);
 
 // Simple estimate: cardio ~8 kcal/min, strength ~5 kcal/min, or ~7 kcal per set when no time given.
 function estimateBurn(group, minutes, sets) {
@@ -148,7 +170,7 @@ let viewDate = dateKey();
 function render() {
   const titles = { today: 'วันนี้', workout: 'ออกกำลังกาย', food: 'อาหาร', summary: 'สรุป' };
   $('#title').textContent = titles[tab];
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#view').innerHTML = { today: viewToday, workout: viewWorkout, food: viewFood, summary: viewSummary }[tab]();
   bind();
 }
@@ -161,38 +183,79 @@ function dayNav() {
   </div>`;
 }
 
+function ring(eaten, budget, left) {
+  const R = 74, C = 2 * Math.PI * R;
+  const frac = Math.min(1, eaten / (budget || 1));
+  const over = left < 0;
+  return `<svg viewBox="0 0 180 180" class="ring" role="img" aria-label="เหลือ ${fmt(left)} แคล">
+    <circle cx="90" cy="90" r="${R}" fill="none" stroke="var(--line)" stroke-width="14"/>
+    <circle cx="90" cy="90" r="${R}" fill="none" stroke="${over ? 'var(--warn)' : 'var(--accent)'}" stroke-width="14"
+      stroke-linecap="round" stroke-dasharray="${C * frac} ${C}" transform="rotate(-90 90 90)"/>
+    <text x="90" y="72" text-anchor="middle" class="ring-sub">${over ? 'กินเกินไปแล้ว' : 'เหลือกินได้อีก'}</text>
+    <text x="90" y="108" text-anchor="middle" class="ring-num" fill="${over ? 'var(--warn)' : 'var(--text)'}">${fmt(Math.abs(left))}</text>
+    <text x="90" y="128" text-anchor="middle" class="ring-sub">แคลอรี่</text>
+  </svg>`;
+}
+
+function macroBar(label, val, target, color) {
+  const pct = Math.min(100, (val / (target || 1)) * 100);
+  return `<div class="macro"><div class="spread"><span>${label}</span><span class="muted">${fmt(val)} / ${fmt(target)} ก.</span></div>
+    <div class="meter"><i style="width:${pct}%;background:${color}"></i></div></div>`;
+}
+
+function weekStrip() {
+  const t = dateKey(), start = weekStart(t);
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  return `<div class="weekstrip">${days.map(k => {
+    const cls = [k === t && 'today', loggedOn(k) && 'done', k > t && 'future'].filter(Boolean).join(' ');
+    return `<div class="wd ${cls}"><span>${DAYS[parseKey(k).getDay()]}</span><i>${loggedOn(k) ? '✓' : ''}</i></div>`;
+  }).join('')}<div class="streak" title="บันทึกต่อเนื่อง"><b>🔥 ${streak()}</b><span>วันติด</span></div></div>`;
+}
+
 function viewToday() {
   const t = dateKey();
   const goal = num(db.settings.goal) || 2000;
   const eaten = eatenOn(t), burned = burnedOn(t);
   const left = goal - eaten + burned;
-  const pct = Math.min(100, (eaten / (goal + burned || 1)) * 100);
+  const m = macrosOn(t), mt = macroTargets();
   const plan = db.schedule[new Date().getDay()] || [];
-  const done = workoutsOn(t);
-  const doneGroups = new Set(done.map(w => w.group));
+  const doneGroups = new Set(workoutsOn(t).map(w => w.group));
   const installHint = !matchMedia('(display-mode: standalone)').matches && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent)
     ? `<div class="card install">📲 ติดตั้งเป็นแอพ: กดปุ่ม <b>แชร์</b> ใน Safari แล้วเลือก <b>เพิ่มไปยังหน้าจอโฮม</b></div>` : '';
+  const mealIcons = { 'เช้า': '🍳', 'กลางวัน': '🍛', 'เย็น': '🍲', 'ว่าง': '🍌' };
 
   return `${installHint}
-  <div class="card">
-    <h2>แคลอรี่วันนี้</h2>
-    <div class="stats">
-      <div><b>${fmt(eaten)}</b><span class="muted">กินเข้า</span></div>
-      <div><b>${fmt(burned)}</b><span class="muted">เผาผลาญ</span></div>
-      <div><b style="color:${left < 0 ? 'var(--warn)' : 'var(--accent)'}">${fmt(left)}</b><span class="muted">${left < 0 ? 'เกินเป้า' : 'คงเหลือ'}</span></div>
+  ${weekStrip()}
+  <div class="card hero">
+    ${ring(eaten, goal + burned, left)}
+    <div class="hero-side">
+      <div><span class="muted">เป้า</span><b>${fmt(goal)}</b></div>
+      <div><span class="muted">กินแล้ว</span><b>${fmt(eaten)}</b></div>
+      <div><span class="muted">ออกกำลังกาย</span><b class="good">+${fmt(burned)}</b></div>
     </div>
-    <div class="meter${left < 0 ? ' over' : ''}"><i style="width:${pct}%"></i></div>
-    <p class="muted" style="margin:6px 0 0">เป้า ${fmt(goal)} แคลต่อวัน</p>
+  </div>
+  <div class="card macros">
+    ${macroBar('โปรตีน', m.p, mt.p, '#e11d48')}
+    ${macroBar('คาร์บ', m.c, mt.c, '#d97706')}
+    ${macroBar('ไขมัน', m.f, mt.f, '#ca8a04')}
   </div>
   <div class="card">
     <h2>โค้ชบอกว่า</h2>
     ${tipsHtml(coachTips(t))}
   </div>
   <div class="card">
+    <h2>มื้ออาหาร</h2>
+    <ul class="list meals">${MEALS.map(meal => {
+      const k = db.foods.filter(f => f.date === t && f.meal === meal).reduce((a, f) => a + num(f.kcal), 0);
+      return `<li><span class="meal-ic">${mealIcons[meal]}</span><div class="grow"><b>มื้อ${meal}</b><div class="muted">${k ? fmt(k) + ' แคล' : 'ยังไม่ได้บันทึก'}</div></div>
+        <button class="pill" data-add-meal="${meal}">+ บันทึก</button></li>`;
+    }).join('')}</ul>
+  </div>
+  <div class="card">
     <div class="spread"><h2>ตารางวันนี้</h2><span class="muted">${DAYS_FULL[new Date().getDay()]}</span></div>
     ${plan.length ? `<div class="chips">${plan.map(g => `<span class="chip${doneGroups.has(g) ? ' on' : ''}">${doneGroups.has(g) ? '✓ ' : ''}${esc(g)}</span>`).join('')}</div>`
       : '<p class="muted" style="margin:0">วันพัก</p>'}
-    <div class="row"><button class="btn" data-go="workout">+ ออกกำลังกาย</button><button class="btn ghost" data-go="food">+ อาหาร</button></div>
+    <button class="btn ghost" data-go="workout">+ บันทึกการออกกำลังกาย</button>
   </div>`;
 }
 
@@ -239,12 +302,17 @@ function viewFood() {
     <label>มื้อ</label>
     <div class="chips" id="fMeals">${MEALS.map(m => `<button type="button" class="chip${m === fMeal ? ' on' : ''}" data-meal="${m}">${m}</button>`).join('')}</div>
     <label>เลือกด่วน</label>
-    <div class="chips">${quick.map((q, i) => `<button type="button" class="chip" data-quick="${i}">${esc(q[0])} <span class="muted">${fmt(q[1])}</span></button>`).join('')}</div>
+    <div class="qcards">${quick.map((q, i) => `<button type="button" class="qcard" data-quick="${i}">
+      <span class="qname">${esc(q[0])}</span><span class="qk" style="background:${CARD_COLORS[i % CARD_COLORS.length]}">${fmt(q[1])} <small>kcal</small></span></button>`).join('')}</div>
     <label for="fName">ชื่ออาหาร</label>
     <input id="fName" name="name" required placeholder="เช่น ข้าวผัดกะเพรา" autocomplete="off">
     <div class="row">
       <div><label for="fKcal">แคลอรี่</label><input id="fKcal" name="kcal" required inputmode="numeric" placeholder="500"></div>
-      <div><label for="fPro">โปรตีน (ก.)</label><input id="fPro" name="protein" inputmode="numeric" placeholder="ไม่บังคับ"></div>
+    </div>
+    <div class="row">
+      <div><label for="fPro">โปรตีน (ก.)</label><input id="fPro" name="protein" inputmode="numeric" placeholder="-"></div>
+      <div><label for="fCarb">คาร์บ (ก.)</label><input id="fCarb" name="carbs" inputmode="numeric" placeholder="-"></div>
+      <div><label for="fFat">ไขมัน (ก.)</label><input id="fFat" name="fat" inputmode="numeric" placeholder="-"></div>
     </div>
     <button class="btn" type="submit">บันทึก</button>
   </form>
@@ -254,7 +322,7 @@ function viewFood() {
       const list = items.filter(f => f.meal === m);
       if (!list.length) return '';
       return `<p class="muted" style="margin:10px 0 0">${m}</p><ul class="list">${list.map(f => `<li>
-        <div class="grow"><b>${esc(f.name)}</b>${f.protein ? `<div class="muted">โปรตีน ${fmt(f.protein)} ก.</div>` : ''}</div>
+        <div class="grow"><b>${esc(f.name)}</b>${f.protein || f.carbs || f.fat ? `<div class="muted">P ${fmt(f.protein)} · C ${fmt(f.carbs)} · F ${fmt(f.fat)} ก.</div>` : ''}</div>
         <span class="kcal">${fmt(f.kcal)} แคล</span>
         <button class="x" data-del-f="${esc(f.id)}" aria-label="ลบ">✕</button></li>`).join('')}</ul>`;
     }).join('') : '<p class="muted" style="margin:0">ยังไม่มีรายการ</p>'}
@@ -263,7 +331,7 @@ function viewFood() {
 // Recently logged foods first, then common Thai dishes: [name, kcal, protein].
 function quickFoods() {
   const recent = [...new Map(db.foods.slice().reverse().map(f => [f.name, f])).values()].slice(0, 6);
-  return [...recent.map(f => [f.name, f.kcal, f.protein]),
+  return [...recent.map(f => [f.name, f.kcal, f.protein, f.carbs, f.fat]),
     ...THAI_FOODS.filter(t => !recent.some(r => r.name === t[0]))].slice(0, 16);
 }
 
@@ -283,8 +351,26 @@ function barChart(series, labels, goal) {
     });
     out += `<text x="${P + i * bw + bw / 2}" y="${H - 4}" text-anchor="middle">${l}</text>`;
   });
-  out += `<text x="0" y="12">${fmt(max / 1.1)}</text></svg>`;
+  if (!goal) out += `<text x="0" y="12">${fmt(max / 1.1)}</text>`;
+  out += '</svg>';
   return out + `<div class="legend">${series.map(s => `<span><i style="background:${s.color}"></i>${s.name}</span>`).join('')}</div>`;
+}
+
+function weightChart() {
+  const pts = db.weights.slice(-14);
+  if (!pts.length) return '<p class="muted" style="margin:0">ยังไม่มีข้อมูล กด "+ บันทึก" เพื่อเริ่มติดตามน้ำหนัก</p>';
+  const W = 320, H = 140, P = 26;
+  const vals = pts.map(p => p.kg);
+  const lo = Math.min(...vals) - 1, hi = Math.max(...vals) + 1;
+  const x = i => pts.length === 1 ? W / 2 : P + (i / (pts.length - 1)) * (W - 2 * P);
+  const y = v => 14 + (1 - (v - lo) / (hi - lo)) * (H - 40);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.kg)}`).join('');
+  const diff = vals[vals.length - 1] - vals[0];
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">
+    <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
+    ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.kg)}" r="4" fill="var(--accent)"/><text x="${x(i)}" y="${y(p.kg) - 9}" text-anchor="middle">${p.kg}</text>
+      <text x="${x(i)}" y="${H - 4}" text-anchor="middle">${parseKey(p.date).getDate()}/${parseKey(p.date).getMonth() + 1}</text>`).join('')}
+  </svg>${pts.length > 1 ? `<p class="muted" style="margin:4px 0 0">${diff === 0 ? 'คงที่' : diff < 0 ? `ลดลง ${Math.abs(diff).toFixed(1)} กก.` : `เพิ่มขึ้น ${diff.toFixed(1)} กก.`} ในช่วงนี้</p>` : ''}`;
 }
 
 function viewSummary() {
@@ -316,6 +402,10 @@ function viewSummary() {
     ${barChart([{ name: 'นาที', color: 'var(--bar)', values: mins }], labels)}
   </div>
   <div class="card">
+    <div class="spread"><h2>น้ำหนัก</h2><button class="pill" data-act="weight">+ บันทึก</button></div>
+    ${weightChart()}
+  </div>
+  <div class="card">
     <h2>โค้ชบอกว่า</h2>
     ${tipsHtml(coachTips(t))}
   </div>
@@ -329,7 +419,7 @@ function viewSummary() {
     <h2>ตั้งค่า</h2>
     <div class="row">
       <div><label for="sGoal">เป้าแคลอรี่ต่อวัน</label><input id="sGoal" name="goal" inputmode="numeric" value="${esc(db.settings.goal)}"></div>
-      <div><label for="sW">น้ำหนักตัว (กก.)</label><input id="sW" name="weight" inputmode="decimal" value="${esc(db.settings.weight)}"></div>
+      <div><label for="sW">น้ำหนักตัว (กก.)</label><input id="sW" name="weight" inputmode="decimal" value="${esc(latestWeight())}"></div>
     </div>
     <button class="btn" type="submit">บันทึกการตั้งค่า</button>
     <div class="row"><button type="button" class="btn ghost" data-act="export">สำรองข้อมูล</button><button type="button" class="btn ghost" data-act="import">นำเข้าข้อมูล</button></div>
@@ -381,19 +471,26 @@ function bind() {
   document.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => {
     const q = quickFoods()[+b.dataset.quick];
     if (!q) return;
-    $('#fName').value = q[0]; $('#fKcal').value = q[1]; $('#fPro').value = q[2] || '';
+    $('#fName').value = q[0]; $('#fKcal').value = q[1];
+    $('#fPro').value = q[2] || ''; $('#fCarb').value = q[3] || ''; $('#fFat').value = q[4] || '';
   });
   const ff = $('#fForm');
   if (ff) ff.onsubmit = e => {
     e.preventDefault();
     const f = new FormData(ff);
     db.foods.push({ id: uid(), date: viewDate, meal: fMeal, name: f.get('name').trim(),
-      kcal: Math.round(num(f.get('kcal'))), protein: num(f.get('protein')) });
+      kcal: Math.round(num(f.get('kcal'))), protein: num(f.get('protein')), carbs: num(f.get('carbs')), fat: num(f.get('fat')) });
     save(); toast('บันทึกแล้ว 🍚'); render();
   };
   document.querySelectorAll('[data-del-f]').forEach(b => b.onclick = () => {
     db.foods = db.foods.filter(x => x.id !== b.dataset.delF); save(); render();
   });
+
+  document.querySelectorAll('[data-add-meal]').forEach(b => b.onclick = () => {
+    fMeal = b.dataset.addMeal; tab = 'food'; viewDate = dateKey(); render(); window.scrollTo(0, 0);
+  });
+  const wb = $('[data-act=weight]');
+  if (wb) wb.onclick = () => openSheet('weight');
 
   // Schedule + settings
   document.querySelectorAll('[data-sched]').forEach(b => b.onclick = () => {
@@ -408,7 +505,8 @@ function bind() {
     e.preventDefault();
     const f = new FormData(sf);
     db.settings.goal = num(f.get('goal')) || 2000;
-    db.settings.weight = num(f.get('weight')) || 70;
+    const kg = num(f.get('weight'));
+    if (kg && kg !== latestWeight()) logWeight(kg);
     save(); toast('บันทึกการตั้งค่าแล้ว'); render();
   };
   const ex = $('[data-act=export]');
@@ -435,7 +533,51 @@ function bind() {
   };
 }
 
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+/* ---------- Add sheet (floating + button) ---------- */
+
+function logWeight(kg) {
+  const t = dateKey();
+  db.weights = db.weights.filter(w => w.date !== t);
+  db.weights.push({ date: t, kg: Math.round(kg * 10) / 10 });
+  db.weights.sort((a, b) => a.date.localeCompare(b.date));
+  db.settings.weight = kg;
+}
+
+function openSheet(mode = 'menu') {
+  const sheet = $('#sheet');
+  sheet.querySelector('.sheet-body').innerHTML = mode === 'weight' ? `
+    <h2>บันทึกน้ำหนักวันนี้</h2>
+    <form id="wtForm"><input id="wtKg" name="kg" inputmode="decimal" required placeholder="กก." value="${esc(latestWeight() || '')}">
+    <button class="btn" type="submit">บันทึก</button></form>` : `
+    <div class="sheet-grid">
+      ${MEALS.map(m => `<button data-sheet-meal="${m}"><span>${{ 'เช้า': '🍳', 'กลางวัน': '🍛', 'เย็น': '🍲', 'ว่าง': '🍌' }[m]}</span>อาหาร${m}</button>`).join('')}
+      <button data-sheet="workout"><span>🏋️</span>ออกกำลังกาย</button>
+      <button data-sheet="weight"><span>⚖️</span>บันทึกน้ำหนัก</button>
+    </div>`;
+  sheet.classList.add('open');
+  sheet.querySelectorAll('[data-sheet-meal]').forEach(b => b.onclick = () => {
+    closeSheet(); fMeal = b.dataset.sheetMeal; tab = 'food'; viewDate = dateKey(); render(); window.scrollTo(0, 0);
+  });
+  const wo = sheet.querySelector('[data-sheet=workout]');
+  if (wo) wo.onclick = () => { closeSheet(); tab = 'workout'; viewDate = dateKey(); render(); window.scrollTo(0, 0); };
+  const we = sheet.querySelector('[data-sheet=weight]');
+  if (we) we.onclick = () => openSheet('weight');
+  const wf = sheet.querySelector('#wtForm');
+  if (wf) {
+    setTimeout(() => wf.kg.focus(), 50);
+    wf.onsubmit = e => {
+      e.preventDefault();
+      const kg = num(wf.kg.value);
+      if (kg < 20 || kg > 400) { toast('กรอกน้ำหนักเป็นกิโลกรัม'); return; }
+      logWeight(kg); save(); closeSheet(); toast('บันทึกน้ำหนักแล้ว ⚖️'); render();
+    };
+  }
+}
+function closeSheet() { $('#sheet').classList.remove('open'); }
+$('#fab').onclick = () => openSheet();
+$('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
+
+document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.onclick = () => {
   tab = b.dataset.tab; viewDate = dateKey(); render(); window.scrollTo(0, 0);
 });
 
