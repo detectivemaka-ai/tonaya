@@ -459,7 +459,7 @@ function searchLocal(q) {
     .filter(f => matches(f.name, q))
     .map(f => ({ name: f.name, serving: f.baseServing ?? f.serving ?? '', kcal: f.kcal / (f.portion || 1), p: num(f.protein) / (f.portion || 1),
       c: num(f.carbs) / (f.portion || 1), f: num(f.fat) / (f.portion || 1), src: f.src === 'off' ? 'off' : 'mine' }));
-  const th = (window.THAI_FOOD_DB || []).filter(r => matches(r[0] + ' ' + r[6], q))
+  const th = (window.THAI_FOOD_DB || []).filter(r => matches(r[0] + ' ' + r[6] + ' ' + (r[7] || ''), q))
     .map(r => ({ name: r[0], serving: r[1], kcal: r[2], p: r[3], c: r[4], f: r[5], src: 'th' }));
   const seen = new Set(mine.map(m => m.name + '|' + m.serving));
   return [...mine.slice(0, 5), ...th.filter(t => !seen.has(t.name + '|' + t.serving))].slice(0, 30);
