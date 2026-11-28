@@ -260,3 +260,4 @@ select { appearance: none; -webkit-appearance: none; background-image: linear-gr
 .act.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .chip.on .muted { color: inherit; opacity: .8; }
 .preview { margin: 10px 0 0; font-size: 15px; color: var(--text); }
+.version { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
