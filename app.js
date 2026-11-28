@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '8 (28 พ.ย. 2569)';
+const APP_VERSION = '9 (28 พ.ย. 2569)';
 
 /* ---------- Data ---------- */
 
@@ -128,6 +128,98 @@ function bodyResultHtml(r, p) {
   <p class="muted" style="margin:8px 0 0">น้ำหนักที่เหมาะกับส่วนสูงนี้ (BMI 18.5-22.9): ${r.healthy[0].toFixed(0)}-${r.healthy[1].toFixed(0)} กก.</p>
   <button type="button" class="btn" data-act="use-target">ใช้ ${fmt(r.target)} แคล เป็นเป้าต่อวัน</button>`;
 }
+/* ---------- Weight goal: target weight by a date ---------- */
+
+const KCAL_PER_KG = 7700; // ~7,700 kcal of energy per kg of body fat
+const daysUntil = k => Math.round((parseKey(k) - parseKey(dateKey())) / 86400000);
+function thaiDate(k) {
+  const d = parseKey(k);
+  return `${d.getDate()} ${['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'][d.getMonth()]} ${d.getFullYear() + 543}`;
+}
+// Average kcal eaten per day over the last 14 days that have food logged (needs 3+ days).
+function avgEaten() {
+  const days = [];
+  for (let i = 1; i <= 14; i++) { const k = addDays(dateKey(), -i); const e = eatenOn(k); if (e > 0) days.push(e); }
+  return days.length >= 3 ? { kcal: days.reduce((a, b) => a + b, 0) / days.length, n: days.length } : null;
+}
+// Trend from weigh-ins in the last 30 days spanning at least 7 days: kg per day.
+function weightTrend() {
+  const from = addDays(dateKey(), -30);
+  const pts = db.weights.filter(w => w.date >= from);
+  if (pts.length < 2) return null;
+  const span = (parseKey(pts[pts.length - 1].date) - parseKey(pts[0].date)) / 86400000;
+  if (span < 7) return null;
+  return (pts[pts.length - 1].kg - pts[0].kg) / span;
+}
+
+function goalPlan() {
+  const st = db.settings;
+  const target = num(st.targetKg), date = st.targetDate;
+  if (!target || !date) return null;
+  const cur = latestWeight();
+  const r = bodyCalc({ sex: st.sex, age: st.age, height: st.height, weight: cur, activity: st.activity });
+  const days = daysUntil(date);
+  const diff = cur - target; // > 0 means losing
+  const lose = diff > 0;
+  const plan = { target, date, cur, diff, days, lose, r };
+  const start = st.goalStart && num(st.goalStart.kg) ? num(st.goalStart.kg) : cur;
+  plan.start = start;
+  plan.progress = start === target ? 1 : Math.max(0, Math.min(1, (start - cur) / (start - target)));
+  if (Math.abs(diff) < 0.05) { plan.reached = true; return plan; }
+  if (days <= 0) { plan.past = true; return plan; }
+  plan.perWeek = Math.abs(diff) / days * 7;
+  if (!r) return plan;
+  plan.dailyGap = Math.abs(diff) * KCAL_PER_KG / days;
+  plan.needKcal = Math.round((lose ? r.tdee - plan.dailyGap : r.tdee + plan.dailyGap) / 10) * 10;
+  // Safe pace: lose at most ~1% of body weight and 1 kg a week; gain at most 0.5 kg a week.
+  const maxWeek = lose ? Math.min(1, cur * 0.01) : 0.5;
+  plan.tooFast = plan.perWeek > maxWeek + 0.001 || (lose && plan.needKcal < r.floor);
+  if (plan.tooFast) {
+    const safeWeek = lose ? Math.min(0.75, cur * 0.0075) : 0.35;
+    plan.safeDate = addDays(dateKey(), Math.ceil(Math.abs(diff) / safeWeek * 7));
+    plan.safeKcal = Math.max(lose ? r.floor : 0, Math.round((r.tdee + (lose ? -1 : 1) * safeWeek * KCAL_PER_KG / 7) / 10) * 10);
+  }
+  const goal = num(st.goal) || 2000;
+  plan.projGoal = cur - (r.tdee - goal) * days / KCAL_PER_KG;
+  const a = avgEaten();
+  if (a) { plan.avg = a; plan.projActual = cur - (r.tdee - a.kcal) * days / KCAL_PER_KG; }
+  const tr = weightTrend();
+  if (tr != null) { plan.trend = tr; plan.projTrend = cur + tr * days; }
+  return plan;
+}
+
+function goalHtml(pl) {
+  if (!pl) return '<p class="muted" style="margin:10px 0 0">ใส่น้ำหนักที่อยากได้และวันที่ แอพจะคำนวณว่าต้องกินวันละเท่าไหร่</p>';
+  const word = pl.lose ? 'ลด' : 'เพิ่ม';
+  const bar = `<div class="meter" style="margin-top:12px"><i style="width:${pl.progress * 100}%"></i></div>
+    <div class="spread muted" style="font-size:13px;margin-top:4px"><span>เริ่ม ${pl.start.toFixed(1)}</span><span>ตอนนี้ ${pl.cur.toFixed(1)}</span><span>เป้า ${pl.target.toFixed(1)} กก.</span></div>`;
+  if (pl.reached) return bar + '<div class="tip" style="margin-top:12px"><span>🏆</span><span>ถึงน้ำหนักเป้าหมายแล้ว ยินดีด้วย!</span></div>';
+  if (pl.past) return bar + '<div class="tip warn" style="margin-top:12px"><span>📅</span><span>วันที่เป้าหมายผ่านไปแล้ว ลองตั้งวันใหม่</span></div>';
+  if (!pl.r) return bar + '<p class="muted" style="margin:10px 0 0">กรอกเพศ อายุ ส่วนสูง ในการ์ดข้อมูลร่างกายก่อน เพื่อคำนวณแคลที่ต้องกิน</p>';
+  const p1 = (label, kg) => `<li><span class="grow">${label}</span><b>${kg.toFixed(1)} กก.</b></li>`;
+  const rows = [p1(`กินตามเป้าตอนนี้ (${fmt(db.settings.goal)} แคล/วัน)`, pl.projGoal)];
+  if (pl.avg) rows.push(p1(`กินแบบที่ผ่านมา (เฉลี่ย ${fmt(pl.avg.kcal)} แคล, ${pl.avg.n} วัน)`, pl.projActual));
+  if (pl.trend != null) rows.push(p1(`ตามแนวโน้มน้ำหนักจริง (${pl.trend <= 0 ? '' : '+'}${(pl.trend * 7).toFixed(2)} กก./สัปดาห์)`, pl.projTrend));
+  return `${bar}
+  <div class="goalnum">
+    <div><span class="muted">ต้อง${word}อีก</span><b>${Math.abs(pl.diff).toFixed(1)}</b><span class="muted">กก.</span></div>
+    <div><span class="muted">เหลือเวลา</span><b>${fmt(pl.days)}</b><span class="muted">วัน</span></div>
+    <div><span class="muted">เฉลี่ย</span><b>${pl.perWeek.toFixed(2)}</b><span class="muted">กก./สัปดาห์</span></div>
+  </div>
+  <div class="tip${pl.tooFast ? ' warn' : ''}" style="margin-top:12px"><span>${pl.tooFast ? '⚠️' : '🎯'}</span><span>
+    ต้องกินประมาณ <b>${fmt(pl.needKcal)} แคล/วัน</b> (${pl.lose ? 'น้อยกว่า' : 'มากกว่า'}ที่ใช้ ${fmt(pl.dailyGap)} แคล/วัน)
+    ${pl.tooFast ? `<br>เร็วเกินไป${pl.lose ? ' เสี่ยงเสียกล้ามเนื้อและโยโย่' : ''} แนะนำ <b>${fmt(pl.safeKcal)} แคล/วัน</b> จะถึงเป้าประมาณ <b>${thaiDate(pl.safeDate)}</b>` : ''}
+  </span></div>
+  <button type="button" class="btn" data-act="use-goal-kcal" data-kcal="${pl.tooFast ? pl.safeKcal : pl.needKcal}">ใช้ ${fmt(pl.tooFast ? pl.safeKcal : pl.needKcal)} แคล เป็นเป้าต่อวัน</button>
+  <h3 class="sub">คาดการณ์น้ำหนักวันที่ ${thaiDate(pl.date)}</h3>
+  <ul class="list proj">${rows.join('')}</ul>
+  <p class="muted" style="margin:8px 0 0;font-size:12px">ประมาณจากไขมัน 1 กก. ≈ 7,700 แคล น้ำหนักจริงขึ้นลงตามน้ำและอาหารในแต่ละวันได้ 1-2 กก.</p>`;
+}
+function bindGoal() {
+  const b = $('[data-act=use-goal-kcal]');
+  if (b) b.onclick = () => { db.settings.goal = +b.dataset.kcal; save(); toast(`ตั้งเป้า ${fmt(b.dataset.kcal)} แคล/วันแล้ว`); render(); };
+}
+
 function profileFromForm(form) {
   const f = new FormData(form);
   return { sex: f.get('sex') || '', age: num(f.get('age')), height: num(f.get('height')), weight: num(f.get('weight')),
@@ -300,8 +392,13 @@ function viewToday() {
   const st = db.settings;
   const profileHint = !(st.sex && st.age && st.height)
     ? `<div class="card install">🧮 กรอกเพศ อายุ ส่วนสูง น้ำหนัก เพื่อให้แอพคำนวณเป้าแคลที่เหมาะกับคุณ <button class="pill" data-go="summary">กรอกข้อมูล</button></div>` : '';
+  const gp = goalPlan();
+  const goalCard = gp && !gp.past ? `<div class="card goalmini" data-go="summary">
+    <div class="spread"><b>🎯 ${gp.start.toFixed(1)} → ${gp.target.toFixed(1)} กก.</b><span class="muted">${gp.reached ? 'ถึงเป้าแล้ว!' : `อีก ${Math.abs(gp.diff).toFixed(1)} กก. · ${fmt(gp.days)} วัน`}</span></div>
+    <div class="meter"><i style="width:${gp.progress * 100}%"></i></div></div>` : '';
   return `${installHint}
   ${profileHint}
+  ${goalCard}
   ${weekStrip()}
   <div class="card hero">
     ${ring(eaten, goal + burned, left)}
@@ -456,12 +553,14 @@ function weightChart() {
   if (!pts.length) return '<p class="muted" style="margin:0">ยังไม่มีข้อมูล กด "+ บันทึก" เพื่อเริ่มติดตามน้ำหนัก</p>';
   const W = 320, H = 140, P = 26;
   const vals = pts.map(p => p.kg);
-  const lo = Math.min(...vals) - 1, hi = Math.max(...vals) + 1;
+  const tgt = num(db.settings.targetKg);
+  const lo = Math.min(...vals, tgt || Infinity) - 1, hi = Math.max(...vals, tgt || -Infinity) + 1;
   const x = i => pts.length === 1 ? W / 2 : P + (i / (pts.length - 1)) * (W - 2 * P);
   const y = v => 14 + (1 - (v - lo) / (hi - lo)) * (H - 40);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.kg)}`).join('');
   const diff = vals[vals.length - 1] - vals[0];
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">
+    ${tgt ? `<line x1="${P}" x2="${W - 4}" y1="${y(tgt)}" y2="${y(tgt)}" stroke="var(--warn)" stroke-dasharray="4 3"/><text x="${W - 4}" y="${y(tgt) - 4}" text-anchor="end">เป้า ${tgt}</text>` : ''}
     <path d="${line}" fill="none" stroke="var(--accent)" stroke-width="2.5"/>
     ${pts.map((p, i) => `<circle cx="${x(i)}" cy="${y(p.kg)}" r="4" fill="var(--accent)"/><text x="${x(i)}" y="${y(p.kg) - 9}" text-anchor="middle">${p.kg}</text>
       <text x="${x(i)}" y="${H - 4}" text-anchor="middle">${parseKey(p.date).getDate()}/${parseKey(p.date).getMonth() + 1}</text>`).join('')}
@@ -496,6 +595,14 @@ function viewSummary() {
     <label>เป้าหมาย</label>
     <div class="chips">${Object.entries(AIMS).map(([v, [l]]) => `<label class="chip radio${(st.aim || 'keep') === v ? ' on' : ''}"><input type="radio" name="aim" value="${v}" ${(st.aim || 'keep') === v ? 'checked' : ''}>${l}</label>`).join('')}</div>
     <div id="pResult">${bodyResultHtml(bodyCalc(prof), prof)}</div>
+  </form>
+  <form class="card" id="gForm">
+    <h2>เป้าหมายน้ำหนัก</h2>
+    <div class="row">
+      <div><label for="gKg">น้ำหนักที่อยากได้ (กก.)</label><input id="gKg" name="targetKg" inputmode="decimal" value="${esc(st.targetKg || '')}" placeholder="65"></div>
+      <div><label for="gDate">ภายในวันที่</label><input id="gDate" name="targetDate" type="date" min="${addDays(dateKey(), 1)}" value="${esc(st.targetDate || '')}"></div>
+    </div>
+    <div id="gResult">${goalHtml(goalPlan())}</div>
   </form>
   <div class="card">
     <h2>7 วันล่าสุด</h2>
@@ -822,10 +929,26 @@ function bind() {
       save();
       $('#pResult').innerHTML = bodyResultHtml(bodyCalc(p), p);
       bindUseTarget();
+      if ($('#gResult')) { $('#gResult').innerHTML = goalHtml(goalPlan()); bindGoal(); }
     };
     pf.oninput = update; pf.onchange = update;
     pf.onsubmit = e => e.preventDefault();
     bindUseTarget();
+  }
+  const gf = $('#gForm');
+  if (gf) {
+    const upd = () => {
+      const kg = num(gf.targetKg.value), d = gf.targetDate.value;
+      const changed = kg !== num(db.settings.targetKg) || d !== db.settings.targetDate;
+      db.settings.targetKg = kg >= 20 && kg <= 400 ? kg : 0;
+      db.settings.targetDate = /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : '';
+      if (changed && db.settings.targetKg && db.settings.targetDate) db.settings.goalStart = { date: dateKey(), kg: latestWeight() };
+      save();
+      $('#gResult').innerHTML = goalHtml(goalPlan());
+      bindGoal();
+    };
+    gf.oninput = upd; gf.onchange = upd; gf.onsubmit = e => e.preventDefault();
+    bindGoal();
   }
   const sf = $('#sForm');
   if (sf) sf.onsubmit = e => {
