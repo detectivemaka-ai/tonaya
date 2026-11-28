@@ -8,14 +8,11 @@ const MEALS = ['เช้า', 'กลางวัน', 'เย็น', 'ว่�
 const DAYS = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
 const DAYS_FULL = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
 
-// Rough values for common Thai dishes (one plate/serving): [name, kcal, protein g, carbs g, fat g].
-const THAI_FOODS = [
-  ['ข้าวผัดกะเพราไก่ไข่ดาว', 630, 30, 70, 25], ['ข้าวมันไก่', 600, 25, 75, 22], ['ผัดไทยกุ้ง', 550, 22, 70, 20],
-  ['ข้าวขาหมู', 690, 28, 75, 30], ['ส้มตำไทย', 120, 3, 20, 3], ['ไก่ย่าง (1 ไม้)', 180, 20, 3, 10],
-  ['ข้าวเหนียว (1 ห่อ)', 300, 6, 66, 1], ['ก๋วยเตี๋ยวน้ำใส', 350, 18, 50, 8], ['ต้มยำกุ้ง (1 ถ้วย)', 150, 15, 8, 6],
-  ['ข้าวสวย (1 ทัพพี)', 80, 2, 18, 0], ['ไข่ต้ม (1 ฟอง)', 75, 6, 1, 5], ['อกไก่ต้ม (100 ก.)', 165, 31, 0, 4],
-  ['นมจืด (1 กล่อง)', 130, 7, 10, 7], ['กาแฟเย็น', 250, 4, 35, 10], ['ชาไทยเย็น', 300, 3, 50, 9], ['กล้วยหอม (1 ลูก)', 105, 1, 27, 0],
-];
+// Popular quick picks, looked up in the built-in Thai list (data/foods-th.js): [name, kcal, protein g, carbs g, fat g].
+const QUICK_NAMES = ['ข้าวผัดกะเพราไก่ไข่ดาว', 'ข้าวมันไก่', 'ผัดไทยกุ้ง', 'ก๋วยเตี๋ยวเส้นเล็กน้ำใส หมู', 'ส้มตำไทย', 'ไก่ย่าง',
+  'ข้าวเหนียว', 'ข้าวสวย', 'ไข่ต้ม', 'อกไก่ย่าง (แพ็ก 7-11)', 'ต้มยำกุ้งน้ำใส', 'หมูปิ้ง', 'ชาไทยเย็น', 'กาแฟเย็น (เย็นแบบไทย)', 'นมจืด', 'กล้วยหอม'];
+const THAI_FOODS = QUICK_NAMES.map(n => (window.THAI_FOOD_DB || []).find(r => r[0] === n)).filter(Boolean)
+  .map(r => [r[0], r[2], r[3], r[4], r[5]]);
 // Accent colour per quick-food card, cycled.
 const CARD_COLORS = ['#f97316', '#16a34a', '#4f46e5', '#dc2626', '#0891b2', '#ca8a04'];
 
@@ -301,9 +298,13 @@ function viewFood() {
     <h2>เพิ่มอาหาร</h2>
     <label>มื้อ</label>
     <div class="chips" id="fMeals">${MEALS.map(m => `<button type="button" class="chip${m === fMeal ? ' on' : ''}" data-meal="${m}">${m}</button>`).join('')}</div>
+    <label for="fSearch">ค้นหาอาหาร</label>
+    <input id="fSearch" type="search" placeholder="เช่น กะเพรา, ชาไทย, ส้มตำ" autocomplete="off" enterkeyhint="search">
+    <div id="fResults"></div>
     <label>เลือกด่วน</label>
     <div class="qcards">${quick.map((q, i) => `<button type="button" class="qcard" data-quick="${i}">
       <span class="qname">${esc(q[0])}</span><span class="qk" style="background:${CARD_COLORS[i % CARD_COLORS.length]}">${fmt(q[1])} <small>kcal</small></span></button>`).join('')}</div>
+    <div id="fPicked" class="picked" hidden></div>
     <label for="fName">ชื่ออาหาร</label>
     <input id="fName" name="name" required placeholder="เช่น ข้าวผัดกะเพรา" autocomplete="off">
     <div class="row">
@@ -315,6 +316,14 @@ function viewFood() {
       <div><label for="fFat">ไขมัน (ก.)</label><input id="fFat" name="fat" inputmode="numeric" placeholder="-"></div>
     </div>
     <button class="btn" type="submit">บันทึก</button>
+    <details class="barcode">
+      <summary>สินค้ามีบาร์โค้ด (ขนม นม เครื่องดื่ม)</summary>
+      <div class="row" style="margin-top:8px">
+        <input id="fBarcode" inputmode="numeric" placeholder="ตัวเลขใต้บาร์โค้ด เช่น 8850..." autocomplete="off">
+        <button type="button" class="pill" data-act="barcode" style="flex:none">ค้นหา</button>
+      </div>
+    </details>
+    <p class="muted credit">ข้อมูลอาหาร: ค่าประมาณในแอพ (อาหารไทยแต่ละร้านต่างกันได้), สินค้าจาก <a href="https://world.openfoodfacts.org" target="_blank" rel="noopener">Open Food Facts</a> (ODbL) และดูค่าที่วัดจริงได้ที่ <a href="https://inmu.mahidol.ac.th/thaifcd/home" target="_blank" rel="noopener">Thai FCD สถาบันโภชนาการ ม.มหิดล</a></p>
   </form>
   <div class="card">
     <div class="spread"><h2>${niceDate(viewDate)}</h2><span class="muted kcal">${fmt(eatenOn(viewDate))} / ${fmt(db.settings.goal)} แคล</span></div>
@@ -322,7 +331,7 @@ function viewFood() {
       const list = items.filter(f => f.meal === m);
       if (!list.length) return '';
       return `<p class="muted" style="margin:10px 0 0">${m}</p><ul class="list">${list.map(f => `<li>
-        <div class="grow"><b>${esc(f.name)}</b>${f.protein || f.carbs || f.fat ? `<div class="muted">P ${fmt(f.protein)} · C ${fmt(f.carbs)} · F ${fmt(f.fat)} ก.</div>` : ''}</div>
+        <div class="grow"><b>${esc(f.name)}</b><div class="muted">${f.serving ? esc(f.serving) + ' · ' : ''}${f.protein || f.carbs || f.fat ? `P ${fmt(f.protein)} · C ${fmt(f.carbs)} · F ${fmt(f.fat)} ก.` : ''}${f.src === 'off' ? ' · OFF' : ''}</div></div>
         <span class="kcal">${fmt(f.kcal)} แคล</span>
         <button class="x" data-del-f="${esc(f.id)}" aria-label="ลบ">✕</button></li>`).join('')}</ul>`;
     }).join('') : '<p class="muted" style="margin:0">ยังไม่มีรายการ</p>'}
@@ -428,6 +437,136 @@ function viewSummary() {
   </form>`;
 }
 
+/* ---------- Food search ---------- */
+
+const SRC_LABEL = {
+  th: 'ค่าประมาณจากรายการอาหารไทยในแอพ',
+  mine: 'จากที่คุณเคยบันทึก',
+  off: 'จาก Open Food Facts (ข้อมูลบนฉลาก)',
+};
+const PORTIONS = [[0.5, 'ครึ่ง'], [1, 'ปกติ'], [1.5, '1.5 เท่า'], [2, '2 เท่า']];
+let picked = null; // { name, serving, kcal, p, c, f, src }
+let portion = 1;
+
+// Thai has no spaces; match every space-separated term as a substring.
+function matches(name, q) {
+  const n = name.toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(t => n.includes(t));
+}
+function searchLocal(q) {
+  if (!q.trim()) return [];
+  const mine = [...new Map(db.foods.slice().reverse().map(f => [f.name + '|' + (f.baseServing ?? f.serving ?? ''), f])).values()]
+    .filter(f => matches(f.name, q))
+    .map(f => ({ name: f.name, serving: f.baseServing ?? f.serving ?? '', kcal: f.kcal / (f.portion || 1), p: num(f.protein) / (f.portion || 1),
+      c: num(f.carbs) / (f.portion || 1), f: num(f.fat) / (f.portion || 1), src: f.src === 'off' ? 'off' : 'mine' }));
+  const th = (window.THAI_FOOD_DB || []).filter(r => matches(r[0] + ' ' + r[6], q))
+    .map(r => ({ name: r[0], serving: r[1], kcal: r[2], p: r[3], c: r[4], f: r[5], src: 'th' }));
+  const seen = new Set(mine.map(m => m.name + '|' + m.serving));
+  return [...mine.slice(0, 5), ...th.filter(t => !seen.has(t.name + '|' + t.serving))].slice(0, 30);
+}
+
+function resultsHtml(list, q) {
+  const rows = list.map((r, i) => `<li><button type="button" class="res" data-res="${i}">
+    <span class="grow"><b>${esc(r.name)}</b><span class="muted"> ${esc(r.serving)}</span>
+    <span class="muted src">${r.src === 'th' ? 'ค่าประมาณ' : r.src === 'off' ? 'Open Food Facts' : 'เคยบันทึก'}</span></span>
+    <span class="kcal">${fmt(r.kcal)} แคล</span></button></li>`).join('');
+  const online = q.trim() ? `<button type="button" class="pill online" data-act="off-search">🔎 ค้น "${esc(q.trim())}" ในฐานข้อมูลสินค้าออนไลน์</button>` : '';
+  if (!q.trim()) return '';
+  return `<ul class="list results">${rows || '<li class="muted">ไม่พบในรายการในแอพ</li>'}</ul>${online}`;
+}
+
+let lastResults = [];
+function showResults(list, q) {
+  lastResults = list;
+  const box = $('#fResults');
+  box.innerHTML = resultsHtml(list, q);
+  box.querySelectorAll('[data-res]').forEach(b => b.onclick = () => pick(lastResults[+b.dataset.res]));
+  const on = box.querySelector('[data-act=off-search]');
+  if (on) on.onclick = () => offSearch(q.trim());
+}
+
+function fillForm() {
+  if (!picked) return;
+  const k = portion;
+  $('#fName').value = picked.name;
+  $('#fKcal').value = Math.round(picked.kcal * k);
+  $('#fPro').value = picked.p ? Math.round(picked.p * k) : '';
+  $('#fCarb').value = picked.c ? Math.round(picked.c * k) : '';
+  $('#fFat').value = picked.f ? Math.round(picked.f * k) : '';
+}
+function pick(item) {
+  if (!item) return;
+  picked = item; portion = 1;
+  const box = $('#fPicked');
+  box.hidden = false;
+  box.innerHTML = `<div class="spread"><b>${esc(item.name)}</b><button type="button" class="x" data-act="unpick" aria-label="ล้าง">✕</button></div>
+    <div class="muted">${esc(item.serving || '')} · ${SRC_LABEL[item.src] || ''}</div>
+    <label>ปริมาณ</label>
+    <div class="chips">${PORTIONS.map(([v, l]) => `<button type="button" class="chip${v === 1 ? ' on' : ''}" data-portion="${v}">${l}</button>`).join('')}</div>`;
+  box.querySelectorAll('[data-portion]').forEach(b => b.onclick = () => {
+    portion = +b.dataset.portion;
+    box.querySelectorAll('[data-portion]').forEach(x => x.classList.toggle('on', x === b));
+    fillForm();
+  });
+  box.querySelector('[data-act=unpick]').onclick = clearPick;
+  $('#fResults').innerHTML = ''; $('#fSearch').value = '';
+  fillForm();
+  box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+function clearPick() {
+  picked = null; portion = 1;
+  const box = $('#fPicked'); if (box) { box.hidden = true; box.innerHTML = ''; }
+}
+
+/* ---------- Open Food Facts (online, runs on the phone) ---------- */
+
+const OFF = 'https://world.openfoodfacts.org';
+const OFF_FIELDS = 'code,product_name,product_name_th,brands,serving_size,nutriments';
+function fromOff(prod) {
+  const n = prod.nutriments || {};
+  const name = [prod.product_name_th || prod.product_name, prod.brands].filter(Boolean).join(' · ');
+  const perServing = n['energy-kcal_serving'] != null;
+  const g = key => num(perServing ? n[key + '_serving'] : n[key + '_100g']);
+  let kcal = perServing ? num(n['energy-kcal_serving']) : num(n['energy-kcal_100g']);
+  if (!kcal && n['energy_100g'] && !perServing) kcal = num(n['energy_100g']) / 4.184;
+  if (!name || !kcal) return null;
+  return { name, serving: perServing ? (prod.serving_size || '1 หน่วยบริโภค') : '100 ก./มล.',
+    kcal, p: g('proteins'), c: g('carbohydrates'), f: g('fat'), src: 'off' };
+}
+async function offFetch(url) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 12000);
+  try { const r = await fetch(url, { signal: ctl.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); }
+  finally { clearTimeout(t); }
+}
+async function offSearch(q) {
+  const box = $('#fResults');
+  box.innerHTML = '<p class="muted">กำลังค้นหาออนไลน์...</p>';
+  try {
+    const url = `${OFF}/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${OFF_FIELDS}`;
+    const data = await offFetch(url);
+    const list = (data.products || []).map(fromOff).filter(Boolean);
+    showResults([...searchLocal(q), ...list], q);
+    if (!list.length) toast('ไม่พบสินค้าออนไลน์');
+  } catch (e) {
+    showResults(searchLocal(q), q);
+    toast(navigator.onLine ? 'ค้นออนไลน์ไม่สำเร็จ ลองใหม่อีกครั้ง' : 'ไม่มีอินเทอร์เน็ต');
+  }
+}
+async function offBarcode(code) {
+  code = code.replace(/\D/g, '');
+  if (code.length < 8) { toast('กรอกตัวเลขบาร์โค้ด 8 ถึง 13 หลัก'); return; }
+  toast('กำลังค้นหา...');
+  try {
+    const data = await offFetch(`${OFF}/api/v2/product/${code}.json?fields=${OFF_FIELDS}`);
+    const item = data.status === 1 ? fromOff(data.product) : null;
+    if (item) pick(item);
+    else toast('ไม่พบสินค้านี้ หรือไม่มีข้อมูลแคล กรอกเองจากฉลากได้เลย');
+  } catch (e) {
+    toast(navigator.onLine ? 'ค้นออนไลน์ไม่สำเร็จ' : 'ไม่มีอินเทอร์เน็ต');
+  }
+}
+
 /* ---------- Events ---------- */
 
 function bind() {
@@ -471,15 +610,27 @@ function bind() {
   document.querySelectorAll('[data-quick]').forEach(b => b.onclick = () => {
     const q = quickFoods()[+b.dataset.quick];
     if (!q) return;
+    clearPick();
     $('#fName').value = q[0]; $('#fKcal').value = q[1];
     $('#fPro').value = q[2] || ''; $('#fCarb').value = q[3] || ''; $('#fFat').value = q[4] || '';
   });
+  const fs = $('#fSearch');
+  if (fs) {
+    fs.oninput = () => showResults(searchLocal(fs.value), fs.value);
+    fs.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); fs.blur(); } };
+  }
+  const bc = $('[data-act=barcode]');
+  if (bc) bc.onclick = () => offBarcode($('#fBarcode').value);
   const ff = $('#fForm');
   if (ff) ff.onsubmit = e => {
     e.preventDefault();
     const f = new FormData(ff);
     db.foods.push({ id: uid(), date: viewDate, meal: fMeal, name: f.get('name').trim(),
-      kcal: Math.round(num(f.get('kcal'))), protein: num(f.get('protein')), carbs: num(f.get('carbs')), fat: num(f.get('fat')) });
+      kcal: Math.round(num(f.get('kcal'))), protein: num(f.get('protein')), carbs: num(f.get('carbs')), fat: num(f.get('fat')),
+      ...(picked && picked.name === f.get('name').trim()
+        ? { serving: portion === 1 ? picked.serving : `${picked.serving} ×${portion}`, baseServing: picked.serving, src: picked.src === 'mine' ? undefined : picked.src, portion }
+        : {}) });
+    clearPick();
     save(); toast('บันทึกแล้ว 🍚'); render();
   };
   document.querySelectorAll('[data-del-f]').forEach(b => b.onclick = () => {

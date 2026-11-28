@@ -1,5 +1,5 @@
-const CACHE = 'tonaya-v2';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
+const CACHE = 'tonaya-v3';
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'data/foods-th.js', 'manifest.webmanifest',
   'icons/icon.svg', 'fonts/fonts.css',
   'fonts/sarabun-400-thai.woff2', 'fonts/sarabun-400-latin.woff2', 'fonts/sarabun-600-thai.woff2',
   'fonts/sarabun-600-latin.woff2', 'fonts/sarabun-700-thai.woff2', 'fonts/sarabun-700-latin.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
@@ -14,7 +14,7 @@ self.addEventListener('activate', e => {
 });
 // Network first so updates arrive as soon as the phone is online; cache when offline.
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
     fetch(e.request).then(res => {
       const copy = res.clone();
