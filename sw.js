@@ -1,4 +1,4 @@
-const CACHE = 'tonaya-v4';
+const CACHE = 'tonaya-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'data/foods-th.js', 'manifest.webmanifest',
   'icons/icon.svg', 'fonts/fonts.css',
   'fonts/sarabun-400-thai.woff2', 'fonts/sarabun-400-latin.woff2', 'fonts/sarabun-600-thai.woff2',
