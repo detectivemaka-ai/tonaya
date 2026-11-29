@@ -275,3 +275,11 @@ ul.proj b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .goalmini .meter { margin-top: 8px; }
 input[type=date] { min-height: 46px; -webkit-appearance: none; appearance: none; }
 html, body { overflow-x: hidden; }
+
+/* ---------- Quantity stepper ---------- */
+.stepper { display: grid; grid-template-columns: 48px 80px 1fr 48px; gap: 8px; align-items: center; }
+.stepper button { height: 48px; border-radius: 12px; border: 0; background: var(--card); color: var(--accent); font-size: 26px; font-weight: 700; }
+.stepper input { text-align: center; font-size: 22px; font-weight: 700; padding: 8px 4px; background: var(--card); }
+.stepper .unit { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qtysum { margin: 8px 0 0; color: var(--text); font-weight: 600; }
+.kcal small { font-size: 12px; margin-left: 2px; }

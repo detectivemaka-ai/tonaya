@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '9 (28 พ.ย. 2569)';
+const APP_VERSION = '10 (29 พ.ย. 2569)';
 
 /* ---------- Data ---------- */
 
@@ -688,9 +688,33 @@ const SRC_LABEL = {
   mine: 'จากที่คุณเคยบันทึก',
   off: 'จาก Open Food Facts (ข้อมูลบนฉลาก)',
 };
-const PORTIONS = [[0.5, 'ครึ่ง'], [1, 'ปกติ'], [1.5, '1.5 เท่า'], [2, '2 เท่า']];
-let picked = null; // { name, serving, kcal, p, c, f, src }
+// Countable eating units: amounts go up in whole pieces. Anything else (จาน, ชาม, แก้ว, กรัม...)
+// goes up in halves.
+const PIECE_UNITS = ['ลูก', 'ชิ้น', 'ไม้', 'ฟอง', 'คู่', 'ตัว', 'แผ่น', 'แท่ง', 'คำ', 'เม็ด', 'พู', 'ห่อ', 'ช้อน', 'ทัพพี',
+  'เส้น', 'ซอง', 'กระป๋อง', 'กล่อง', 'สกู๊ป', 'แก้ว', 'ขวด', 'ถุง', 'ฝัก', 'หัว', 'ไข่', 'สกู๊ป'];
+const UNIT_RE = new RegExp(`^(\\d+(?:\\.\\d+)?) (${PIECE_UNITS.join('|')})(\\S*)(\\s*\\(.*\\))?$`);
+// Split a serving like "5 ชิ้น" into a per-unit food so it can be counted one piece at a time.
+function perUnit(item) {
+  const m = UNIT_RE.exec(item.serving || '');
+  if (!m) return { ...item, unit: null };
+  const n = parseFloat(m[1]);
+  const unit = m[2] + m[3];
+  if (n === 1 || ['10 เส้น'].includes(item.serving)) return { ...item, unit, per: n };
+  const k = 1 / n;
+  return { ...item, serving: `1 ${unit}`, kcal: item.kcal * k, p: item.p * k, c: item.c * k, f: item.f * k, unit, per: 1 };
+}
+const QTY_PIECES = [1, 2, 3, 4, 5, 8, 10];
+const QTY_PLATES = [0.5, 1, 1.5, 2];
+let picked = null; // { name, serving, kcal, p, c, f, src, unit }
 let portion = 1;
+const qtyText = q => (q === 0.5 ? 'ครึ่ง' : String(+q.toFixed(2)));
+function servingFor(item, q) {
+  if (q === 1) return item.serving;
+  if (item.unit && item.per === 1) return `${qtyText(q)} ${item.unit}`;
+  const m = /^1 (\S+)(.*)$/.exec(item.serving || '');
+  if (m) return `${q === 0.5 ? 'ครึ่ง' : qtyText(q)}${q === 0.5 ? '' : ' '}${m[1]}${m[2]}`;
+  return `${item.serving} ×${qtyText(q)}`;
+}
 
 // Thai has no spaces; match every space-separated term as a substring.
 function matches(name, q) {
@@ -702,9 +726,10 @@ function searchLocal(q) {
   const mine = [...new Map(db.foods.slice().reverse().map(f => [f.name + '|' + (f.baseServing ?? f.serving ?? ''), f])).values()]
     .filter(f => matches(f.name, q))
     .map(f => ({ name: f.name, serving: f.baseServing ?? f.serving ?? '', kcal: f.kcal / (f.portion || 1), p: num(f.protein) / (f.portion || 1),
-      c: num(f.carbs) / (f.portion || 1), f: num(f.fat) / (f.portion || 1), src: f.src === 'off' ? 'off' : 'mine' }));
+      c: num(f.carbs) / (f.portion || 1), f: num(f.fat) / (f.portion || 1), src: f.src === 'off' ? 'off' : 'mine' }))
+    .map(perUnit);
   const th = (window.THAI_FOOD_DB || []).filter(r => matches(r[0] + ' ' + r[6] + ' ' + (r[7] || ''), q))
-    .map(r => ({ name: r[0], serving: r[1], kcal: r[2], p: r[3], c: r[4], f: r[5], src: 'th' }));
+    .map(r => perUnit({ name: r[0], serving: r[1], kcal: r[2], p: r[3], c: r[4], f: r[5], src: 'th' }));
   const seen = new Set(mine.map(m => m.name + '|' + m.serving));
   return [...mine.slice(0, 5), ...th.filter(t => !seen.has(t.name + '|' + t.serving))].slice(0, 30);
 }
@@ -713,7 +738,7 @@ function resultsHtml(list, q) {
   const rows = list.map((r, i) => `<li><button type="button" class="res" data-res="${i}">
     <span class="grow"><b>${esc(r.name)}</b><span class="muted"> ${esc(r.serving)}</span>
     <span class="muted src">${r.src === 'th' ? 'ค่าประมาณ' : r.src === 'off' ? 'Open Food Facts' : 'เคยบันทึก'}</span></span>
-    <span class="kcal">${fmt(r.kcal)} แคล</span></button></li>`).join('');
+    <span class="kcal">${fmt(r.kcal)} แคล${r.unit && r.per === 1 ? `<small class="muted">/${esc(r.unit)}</small>` : ''}</span></button></li>`).join('');
   const online = q.trim() ? `<button type="button" class="pill online" data-act="off-search">🔎 ค้น "${esc(q.trim())}" ในฐานข้อมูลสินค้าออนไลน์</button>` : '';
   if (!q.trim()) return '';
   return `<ul class="list results">${rows || '<li class="muted">ไม่พบในรายการในแอพ</li>'}</ul>${online}`;
@@ -740,21 +765,40 @@ function fillForm() {
 }
 function pick(item) {
   if (!item) return;
-  picked = item; portion = 1;
+  picked = item.unit === undefined ? perUnit(item) : item; portion = 1;
+  const pieces = !!(picked.unit && picked.per === 1);
+  const chips = pieces ? QTY_PIECES : QTY_PLATES;
+  const step = pieces ? 1 : 0.5;
+  const unitLabel = pieces ? picked.unit : (picked.serving ? `× ${picked.serving}` : 'เท่า');
   const box = $('#fPicked');
   box.hidden = false;
-  box.innerHTML = `<div class="spread"><b>${esc(item.name)}</b><button type="button" class="x" data-act="unpick" aria-label="ล้าง">✕</button></div>
-    <div class="muted">${esc(item.serving || '')} · ${SRC_LABEL[item.src] || ''}</div>
-    <label>ปริมาณ</label>
-    <div class="chips">${PORTIONS.map(([v, l]) => `<button type="button" class="chip${v === 1 ? ' on' : ''}" data-portion="${v}">${l}</button>`).join('')}</div>`;
-  box.querySelectorAll('[data-portion]').forEach(b => b.onclick = () => {
-    portion = +b.dataset.portion;
-    box.querySelectorAll('[data-portion]').forEach(x => x.classList.toggle('on', x === b));
+  box.innerHTML = `<div class="spread"><b>${esc(picked.name)}</b><button type="button" class="x" data-act="unpick" aria-label="ล้าง">✕</button></div>
+    <div class="muted">${pieces ? `${esc(picked.serving)} = ${fmt(picked.kcal)} แคล` : esc(picked.serving || '')} · ${SRC_LABEL[picked.src] || ''}</div>
+    <label>${pieces ? 'กินกี่' + esc(picked.unit) : 'ปริมาณ'}</label>
+    <div class="stepper">
+      <button type="button" data-step="-1" aria-label="ลด">−</button>
+      <input id="fQty" inputmode="decimal" value="1" aria-label="จำนวน">
+      <span class="unit">${esc(unitLabel)}</span>
+      <button type="button" data-step="1" aria-label="เพิ่ม">+</button>
+    </div>
+    <div class="chips" style="margin-top:8px">${chips.map(v => `<button type="button" class="chip${v === 1 ? ' on' : ''}" data-qty="${v}">${pieces ? v : qtyText(v)}</button>`).join('')}</div>
+    <p class="muted qtysum" id="fQtySum"></p>`;
+  const qty = $('#fQty');
+  const setQty = (v, fromInput) => {
+    v = Math.max(step === 1 ? 1 : 0.5, Math.min(100, Math.round(v / (step / 2)) * (step / 2) || step));
+    portion = v;
+    if (!fromInput) qty.value = qtyText(v) === 'ครึ่ง' ? '0.5' : qtyText(v);
+    box.querySelectorAll('[data-qty]').forEach(x => x.classList.toggle('on', +x.dataset.qty === v));
+    $('#fQtySum').textContent = `${servingFor(picked, v)} ≈ ${fmt(picked.kcal * v)} แคล`;
     fillForm();
-  });
+  };
+  box.querySelectorAll('[data-step]').forEach(b => b.onclick = () => setQty(portion + step * +b.dataset.step));
+  box.querySelectorAll('[data-qty]').forEach(b => b.onclick = () => setQty(+b.dataset.qty));
+  qty.oninput = () => { const v = num(qty.value); if (v > 0) setQty(v, true); };
+  qty.onblur = () => setQty(portion);
   box.querySelector('[data-act=unpick]').onclick = clearPick;
   $('#fResults').innerHTML = ''; $('#fSearch').value = '';
-  fillForm();
+  setQty(1);
   box.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 function clearPick() {
@@ -896,7 +940,7 @@ function bind() {
     db.foods.push({ id: uid(), date: viewDate, meal: fMeal, name: f.get('name').trim(),
       kcal: Math.round(num(f.get('kcal'))), protein: num(f.get('protein')), carbs: num(f.get('carbs')), fat: num(f.get('fat')),
       ...(picked && picked.name === f.get('name').trim()
-        ? { serving: portion === 1 ? picked.serving : `${picked.serving} ×${portion}`, baseServing: picked.serving, src: picked.src === 'mine' ? undefined : picked.src, portion }
+        ? { serving: servingFor(picked, portion), baseServing: picked.serving, src: picked.src === 'mine' ? undefined : picked.src, portion }
         : {}) });
     clearPick();
     save(); toast('บันทึกแล้ว 🍚'); render();
