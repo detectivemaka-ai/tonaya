@@ -104,7 +104,16 @@ ul.list .x { border: 0; background: none; color: var(--muted); font-size: 18px; 
 
 .daynav { display: flex; align-items: center; gap: 8px; }
 .daynav button { border: 1px solid var(--line); background: var(--card); color: var(--text); border-radius: 10px; padding: 6px 12px; }
-.daynav strong { flex: 1; text-align: center; }
+.daynav button:disabled { opacity: .35; }
+.daypick { flex: 1; position: relative; text-align: center; margin: 0; }
+.daypick strong { display: block; padding: 6px 0; }
+.daypick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; padding: 0; border: 0; -webkit-appearance: none; appearance: none; }
+.daynav.past { border: 2px solid var(--warn, #d97706); }
+.pastnote { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin: -4px 0 12px; padding: 8px 12px; border-radius: 12px; background: var(--warn-soft); font-size: 14px; }
+.pastnote .pill { margin-left: auto; }
+.tap { cursor: pointer; }
+.hint { font-size: 13px; margin: 8px 0 0; }
+.btn.danger { color: var(--warn); background: var(--warn-soft); margin-top: 8px; }
 
 .week { display: grid; gap: 8px; }
 .week .day { display: grid; grid-template-columns: 52px 1fr; align-items: start; gap: 8px; }
@@ -142,7 +151,11 @@ svg.chart text { fill: var(--muted); font-size: 11px; }
 
 /* ---------- Today: week strip, ring, macros, meals ---------- */
 .weekstrip { display: grid; grid-template-columns: repeat(7, 1fr) auto; gap: 4px; align-items: center; margin: 4px 0 0; }
-.wd { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+.wd { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); background: none; border: 0; padding: 2px 0; font-family: inherit; }
+.wd i { color: var(--muted) !important; }
+.wd.done i { color: #fff !important; }
+.wd.sel span { color: var(--accent); font-weight: 700; }
+.wd.sel i { box-shadow: 0 0 0 3px var(--accent-soft); border-color: var(--accent); }
 .wd i {
   width: 30px; height: 30px; border-radius: 50%;
   border: 2px solid var(--line); display: grid; place-items: center;

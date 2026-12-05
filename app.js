@@ -1,6 +1,6 @@
 'use strict';
 
-const APP_VERSION = '10 (29 พ.ย. 2569)';
+const APP_VERSION = '11 (5 ธ.ค. 2569)';
 
 /* ---------- Data ---------- */
 
@@ -340,12 +340,19 @@ function render() {
   bind();
 }
 
+// Day switcher shared by Today, Workout and Food. Tapping the date opens the iOS date picker.
 function dayNav() {
-  return `<div class="daynav card">
+  const past = viewDate < dateKey();
+  return `<div class="daynav card${past ? ' past' : ''}">
     <button data-act="prev" aria-label="วันก่อนหน้า">‹</button>
-    <strong>${niceDate(viewDate)}</strong>
-    <button data-act="next" aria-label="วันถัดไป" ${viewDate >= dateKey() ? 'disabled' : ''}>›</button>
-  </div>`;
+    <label class="daypick"><strong>📅 ${niceDate(viewDate)}</strong>
+      <input type="date" id="dayPick" value="${viewDate}" max="${dateKey()}" aria-label="เลือกวันที่"></label>
+    <button data-act="next" aria-label="วันถัดไป" ${past ? '' : 'disabled'}>›</button>
+  </div>${past ? `<div class="pastnote">กำลังดู/บันทึกย้อนหลังของ <b>${dateLong(viewDate)}</b> <button class="pill" data-act="today">กลับวันนี้</button></div>` : ''}`;
+}
+function dateLong(k) {
+  const d = parseKey(k);
+  return `${DAYS_FULL[d.getDay()]} ${thaiDate(k)}`;
 }
 
 function ring(eaten, budget, left) {
@@ -369,21 +376,21 @@ function macroBar(label, val, target, color) {
 }
 
 function weekStrip() {
-  const t = dateKey(), start = weekStart(t);
+  const t = dateKey(), start = weekStart(viewDate);
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   return `<div class="weekstrip">${days.map(k => {
-    const cls = [k === t && 'today', loggedOn(k) && 'done', k > t && 'future'].filter(Boolean).join(' ');
-    return `<div class="wd ${cls}"><span>${DAYS[parseKey(k).getDay()]}</span><i>${loggedOn(k) ? '✓' : ''}</i></div>`;
+    const cls = [k === t && 'today', k === viewDate && 'sel', loggedOn(k) && 'done', k > t && 'future'].filter(Boolean).join(' ');
+    return `<button type="button" class="wd ${cls}" data-day="${k}" ${k > t ? 'disabled' : ''}><span>${DAYS[parseKey(k).getDay()]}</span><i>${loggedOn(k) ? '✓' : parseKey(k).getDate()}</i></button>`;
   }).join('')}<div class="streak" title="บันทึกต่อเนื่อง"><b>🔥 ${streak()}</b><span>วันติด</span></div></div>`;
 }
 
 function viewToday() {
-  const t = dateKey();
+  const t = viewDate, isToday = t === dateKey();
   const goal = num(db.settings.goal) || 2000;
   const eaten = eatenOn(t), burned = burnedOn(t);
   const left = goal - eaten + burned;
   const m = macrosOn(t), mt = macroTargets();
-  const plan = db.schedule[new Date().getDay()] || [];
+  const plan = db.schedule[parseKey(t).getDay()] || [];
   const doneGroups = new Set(workoutsOn(t).map(w => w.group));
   const installHint = !matchMedia('(display-mode: standalone)').matches && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent)
     ? `<div class="card install">📲 ติดตั้งเป็นแอพ: กดปุ่ม <b>แชร์</b> ใน Safari แล้วเลือก <b>เพิ่มไปยังหน้าจอโฮม</b></div>` : '';
@@ -399,6 +406,7 @@ function viewToday() {
   return `${installHint}
   ${profileHint}
   ${goalCard}
+  ${dayNav()}
   ${weekStrip()}
   <div class="card hero">
     ${ring(eaten, goal + burned, left)}
@@ -413,10 +421,10 @@ function viewToday() {
     ${macroBar('คาร์บ', m.c, mt.c, '#d97706')}
     ${macroBar('ไขมัน', m.f, mt.f, '#ca8a04')}
   </div>
-  <div class="card">
+  ${isToday ? `<div class="card">
     <h2>โค้ชบอกว่า</h2>
     ${tipsHtml(coachTips(t))}
-  </div>
+  </div>` : ''}
   <div class="card">
     <h2>มื้ออาหาร</h2>
     <ul class="list meals">${MEALS.map(meal => {
@@ -426,7 +434,7 @@ function viewToday() {
     }).join('')}</ul>
   </div>
   <div class="card">
-    <div class="spread"><h2>ตารางวันนี้</h2><span class="muted">${DAYS_FULL[new Date().getDay()]}</span></div>
+    <div class="spread"><h2>${isToday ? 'ตารางวันนี้' : 'ตารางของวันนั้น'}</h2><span class="muted">${DAYS_FULL[parseKey(t).getDay()]}</span></div>
     ${plan.length ? `<div class="chips">${plan.map(g => `<span class="chip${doneGroups.has(g) ? ' on' : ''}">${doneGroups.has(g) ? '✓ ' : ''}${esc(g)}</span>`).join('')}</div>`
       : '<p class="muted" style="margin:0">วันพัก</p>'}
     <button class="btn ghost" data-go="workout">+ บันทึกการออกกำลังกาย</button>
@@ -465,10 +473,11 @@ function viewWorkout() {
   <div class="card">
     <div class="spread"><h2>${niceDate(viewDate)}</h2><span class="muted kcal">${fmt(burnedOn(viewDate))} แคล · ${fmt(minutesOn(viewDate))} นาที</span></div>
     ${items.length ? `<ul class="list">${items.map(w => `<li>
-      <div class="grow"><b>${esc(w.name)}</b><div class="muted">${esc(w.group)}${w.sets ? ` · ${w.sets}×${w.reps || '-'}` : ''}${w.kg ? ` · ${w.kg} กก.` : ''}${w.minutes ? ` · ${w.minutes} นาที` : ''}${w.level ? ` · ${esc(w.level)}` : ''}</div></div>
+      <div class="grow tap" data-edit-w="${esc(w.id)}"><b>${esc(w.name)}</b><div class="muted">${esc(w.group)}${w.sets ? ` · ${w.sets}×${w.reps || '-'}` : ''}${w.kg ? ` · ${w.kg} กก.` : ''}${w.minutes ? ` · ${w.minutes} นาที` : ''}${w.level ? ` · ${esc(w.level)}` : ''}</div></div>
       <span class="kcal">${fmt(w.kcal)} แคล</span>
       <button class="x" data-del-w="${esc(w.id)}" aria-label="ลบ">✕</button></li>`).join('')}</ul>`
       : '<p class="muted" style="margin:0">ยังไม่มีรายการ</p>'}
+    ${items.length ? '<p class="muted hint">แตะที่รายการเพื่อแก้ไขหรือย้ายวัน</p>' : ''}
   </div>`;
 }
 
@@ -514,10 +523,11 @@ function viewFood() {
       const list = items.filter(f => f.meal === m);
       if (!list.length) return '';
       return `<p class="muted" style="margin:10px 0 0">${m}</p><ul class="list">${list.map(f => `<li>
-        <div class="grow"><b>${esc(f.name)}</b><div class="muted">${f.serving ? esc(f.serving) + ' · ' : ''}${f.protein || f.carbs || f.fat ? `P ${fmt(f.protein)} · C ${fmt(f.carbs)} · F ${fmt(f.fat)} ก.` : ''}${f.src === 'off' ? ' · OFF' : ''}</div></div>
+        <div class="grow tap" data-edit-f="${esc(f.id)}"><b>${esc(f.name)}</b><div class="muted">${f.serving ? esc(f.serving) + ' · ' : ''}${f.protein || f.carbs || f.fat ? `P ${fmt(f.protein)} · C ${fmt(f.carbs)} · F ${fmt(f.fat)} ก.` : ''}${f.src === 'off' ? ' · OFF' : ''}</div></div>
         <span class="kcal">${fmt(f.kcal)} แคล</span>
         <button class="x" data-del-f="${esc(f.id)}" aria-label="ลบ">✕</button></li>`).join('')}</ul>`;
     }).join('') : '<p class="muted" style="margin:0">ยังไม่มีรายการ</p>'}
+    ${items.length ? '<p class="muted hint">แตะที่รายการเพื่อแก้ไขหรือย้ายวัน</p>' : ''}
   </div>`;
 }
 // Recently logged foods first, then common Thai dishes: [name, kcal, protein].
@@ -858,10 +868,17 @@ async function offBarcode(code) {
 /* ---------- Events ---------- */
 
 function bind() {
-  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { tab = b.dataset.go; viewDate = dateKey(); render(); });
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { tab = b.dataset.go; render(); window.scrollTo(0, 0); });
   const prev = $('[data-act=prev]'), next = $('[data-act=next]');
-  if (prev) prev.onclick = () => { viewDate = addDays(viewDate, -1); render(); };
-  if (next) next.onclick = () => { if (viewDate < dateKey()) { viewDate = addDays(viewDate, 1); render(); } };
+  if (prev) prev.onclick = () => setDay(addDays(viewDate, -1));
+  if (next) next.onclick = () => setDay(addDays(viewDate, 1));
+  const pick = $('#dayPick');
+  if (pick) pick.onchange = () => { if (pick.value) setDay(pick.value); };
+  const back = $('[data-act=today]');
+  if (back) back.onclick = () => setDay(dateKey());
+  document.querySelectorAll('[data-day]').forEach(b => b.onclick = () => setDay(b.dataset.day));
+  document.querySelectorAll('[data-edit-f]').forEach(b => b.onclick = () => openEdit('f', b.dataset.editF));
+  document.querySelectorAll('[data-edit-w]').forEach(b => b.onclick = () => openEdit('w', b.dataset.editW));
 
   // Workout form
   document.querySelectorAll('[data-group]').forEach(b => b.onclick = () => {
@@ -950,7 +967,7 @@ function bind() {
   });
 
   document.querySelectorAll('[data-add-meal]').forEach(b => b.onclick = () => {
-    fMeal = b.dataset.addMeal; tab = 'food'; viewDate = dateKey(); render(); window.scrollTo(0, 0);
+    fMeal = b.dataset.addMeal; tab = 'food'; render(); window.scrollTo(0, 0);
   });
   const wb = $('[data-act=weight]');
   if (wb) wb.onclick = () => openSheet('weight');
@@ -1029,20 +1046,28 @@ function bind() {
 
 /* ---------- Add sheet (floating + button) ---------- */
 
-function logWeight(kg) {
-  const t = dateKey();
+function logWeight(kg, t = dateKey()) {
   db.weights = db.weights.filter(w => w.date !== t);
   db.weights.push({ date: t, kg: Math.round(kg * 10) / 10 });
   db.weights.sort((a, b) => a.date.localeCompare(b.date));
-  db.settings.weight = kg;
+  db.settings.weight = latestWeight();
+}
+
+function setDay(k) {
+  const t = dateKey();
+  if (!k || k > t) k = t;
+  viewDate = k; render();
 }
 
 function openSheet(mode = 'menu') {
   const sheet = $('#sheet');
+  const past = viewDate < dateKey();
+  const dayWeight = (db.weights.find(w => w.date === viewDate) || {}).kg;
   sheet.querySelector('.sheet-body').innerHTML = mode === 'weight' ? `
-    <h2>บันทึกน้ำหนักวันนี้</h2>
-    <form id="wtForm"><input id="wtKg" name="kg" inputmode="decimal" required placeholder="กก." value="${esc(latestWeight() || '')}">
+    <h2>บันทึกน้ำหนัก${past ? ` ${esc(dateLong(viewDate))}` : 'วันนี้'}</h2>
+    <form id="wtForm"><input id="wtKg" name="kg" inputmode="decimal" required placeholder="กก." value="${esc(dayWeight || latestWeight() || '')}">
     <button class="btn" type="submit">บันทึก</button></form>` : `
+    ${past ? `<p class="pastnote">บันทึกย้อนหลังของ <b>${esc(dateLong(viewDate))}</b> <button class="pill" data-sheet-today>เปลี่ยนเป็นวันนี้</button></p>` : ''}
     <div class="sheet-grid">
       ${MEALS.map(m => `<button data-sheet-meal="${m}"><span>${{ 'เช้า': '🍳', 'กลางวัน': '🍛', 'เย็น': '🍲', 'ว่าง': '🍌' }[m]}</span>อาหาร${m}</button>`).join('')}
       <button data-sheet="workout"><span>🏋️</span>ออกกำลังกาย</button>
@@ -1050,10 +1075,12 @@ function openSheet(mode = 'menu') {
     </div>`;
   sheet.classList.add('open');
   sheet.querySelectorAll('[data-sheet-meal]').forEach(b => b.onclick = () => {
-    closeSheet(); fMeal = b.dataset.sheetMeal; tab = 'food'; viewDate = dateKey(); render(); window.scrollTo(0, 0);
+    closeSheet(); fMeal = b.dataset.sheetMeal; tab = 'food'; render(); window.scrollTo(0, 0);
   });
   const wo = sheet.querySelector('[data-sheet=workout]');
-  if (wo) wo.onclick = () => { closeSheet(); tab = 'workout'; viewDate = dateKey(); render(); window.scrollTo(0, 0); };
+  if (wo) wo.onclick = () => { closeSheet(); tab = 'workout'; render(); window.scrollTo(0, 0); };
+  const st = sheet.querySelector('[data-sheet-today]');
+  if (st) st.onclick = () => { viewDate = dateKey(); render(); openSheet(); };
   const we = sheet.querySelector('[data-sheet=weight]');
   if (we) we.onclick = () => openSheet('weight');
   const wf = sheet.querySelector('#wtForm');
@@ -1063,20 +1090,79 @@ function openSheet(mode = 'menu') {
       e.preventDefault();
       const kg = num(wf.kg.value);
       if (kg < 20 || kg > 400) { toast('กรอกน้ำหนักเป็นกิโลกรัม'); return; }
-      logWeight(kg); save(); closeSheet(); toast('บันทึกน้ำหนักแล้ว ⚖️'); render();
+      logWeight(kg, viewDate); save(); closeSheet(); toast('บันทึกน้ำหนักแล้ว ⚖️'); render();
     };
   }
+}
+// Edit or move a logged food/workout entry (any day, including past days).
+function openEdit(kind, id) {
+  const list = kind === 'f' ? db.foods : db.workouts;
+  const it = list.find(x => x.id === id);
+  if (!it) return;
+  const sheet = $('#sheet');
+  let meal = it.meal;
+  const field = (n, label, v, mode = 'numeric') => `<div><label for="e_${n}">${label}</label><input id="e_${n}" name="${n}" inputmode="${mode}" value="${esc(v ?? '')}"></div>`;
+  sheet.querySelector('.sheet-body').innerHTML = `
+    <h2>แก้ไข${kind === 'f' ? 'อาหาร' : 'การออกกำลังกาย'}</h2>
+    <form id="eForm">
+      <label for="e_name">ชื่อ</label><input id="e_name" name="name" required value="${esc(it.name)}" autocomplete="off">
+      ${it.serving ? `<p class="muted" style="margin:4px 0 0">${esc(it.serving)}</p>` : ''}
+      <label for="e_date">วันที่</label><input id="e_date" name="date" type="date" required value="${it.date}" max="${dateKey()}">
+      ${kind === 'f' ? `<label>มื้อ</label><div class="chips">${MEALS.map(m => `<button type="button" class="chip${m === meal ? ' on' : ''}" data-emeal="${m}">${m}</button>`).join('')}</div>
+      <div class="row">${field('kcal', 'แคลอรี่', it.kcal)}</div>
+      <div class="row">${field('protein', 'โปรตีน (ก.)', it.protein || '')}${field('carbs', 'คาร์บ (ก.)', it.carbs || '')}${field('fat', 'ไขมัน (ก.)', it.fat || '')}</div>`
+      : `<div class="row">${field('sets', 'เซ็ต', it.sets || '')}${field('reps', 'ครั้ง', it.reps || '')}${field('kg', 'กก.', it.kg || '', 'decimal')}</div>
+      <div class="row">${field('minutes', 'นาที', it.minutes || '')}${field('kcal', 'แคลที่เผา', it.kcal)}</div>`}
+      <button class="btn" type="submit">บันทึกการแก้ไข</button>
+      <button class="btn ghost danger" type="button" data-edel>ลบรายการนี้</button>
+    </form>`;
+  sheet.classList.add('open');
+  sheet.querySelectorAll('[data-emeal]').forEach(b => b.onclick = () => {
+    meal = b.dataset.emeal;
+    sheet.querySelectorAll('[data-emeal]').forEach(x => x.classList.toggle('on', x === b));
+  });
+  const ef = sheet.querySelector('#eForm');
+  ef.onsubmit = e => {
+    e.preventDefault();
+    const f = new FormData(ef);
+    const date = f.get('date');
+    if (!date || date > dateKey()) { toast('เลือกวันที่ไม่เกินวันนี้'); return; }
+    it.name = f.get('name').trim();
+    it.date = date;
+    it.kcal = Math.round(num(f.get('kcal')));
+    if (kind === 'f') {
+      it.meal = meal;
+      for (const k of ['protein', 'carbs', 'fat']) it[k] = num(f.get(k));
+    } else {
+      for (const k of ['sets', 'reps', 'kg', 'minutes']) it[k] = num(f.get(k));
+    }
+    save(); closeSheet();
+    const moved = date !== viewDate;
+    if (moved) viewDate = date;
+    toast(moved ? `ย้ายไป${niceDate(date)}แล้ว` : 'แก้ไขแล้ว'); render();
+  };
+  sheet.querySelector('[data-edel]').onclick = () => {
+    if (kind === 'f') db.foods = db.foods.filter(x => x.id !== id);
+    else db.workouts = db.workouts.filter(x => x.id !== id);
+    save(); closeSheet(); toast('ลบแล้ว'); render();
+  };
 }
 function closeSheet() { $('#sheet').classList.remove('open'); }
 $('#fab').onclick = () => openSheet();
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') closeSheet(); };
 
 document.querySelectorAll('#tabs button[data-tab]').forEach(b => b.onclick = () => {
-  tab = b.dataset.tab; viewDate = dateKey(); render(); window.scrollTo(0, 0);
+  tab = b.dataset.tab; render(); window.scrollTo(0, 0);
 });
 
 // Refresh "today" when the app is reopened on a new day.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && tab === 'today') render(); });
+let lastToday = dateKey();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const t = dateKey();
+  if (t !== lastToday) { if (viewDate === lastToday) viewDate = t; lastToday = t; }
+  render();
+});
 
 render();
 
